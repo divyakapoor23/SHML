@@ -31,9 +31,9 @@ The following components have been implemented or experimentally evaluated:
 
 **Current focus:** Completing rigorous scientific validation of `BILL_AMT1` before expanding to other failure types.
 
-**Streamlit dashboard:** [Open the live dashboard](https://xpp7ekqymurznbza7rxixr.streamlit.app/) · [See the previews and run it locally](#14-streamlit-dashboard)
+**Streamlit demo:** [Open on Streamlit Community Cloud](https://xpp7ekqymurznbza7rxixr.streamlit.app/) · [See the simulator and run it locally](#14-streamlit-dashboard)
 
-![Held-out dashboard preview showing F1 and ROC-AUC for zero and median imputation across four missingness levels](docs/figures/10-held-out-comparison.svg)
+![Streamlit Overview showing preferred and integrated acceptance counts, the main research finding, and the recovery workflow](docs/figures/dashboard-overview.png)
 
 ---
 
@@ -120,6 +120,8 @@ The healthy validation performance serves as the reference for measuring changes
 ## 6. SHML System Architecture
 
 The SHML framework follows seven main stages.
+
+<img src="docs/figures/fowchart.svg" width="350" alt="SHML flowchart from the healthy baseline and failure detection through zero imputation, median fallback, safety checks, and abstention">
 
 ### Stage 1 — Healthy Baseline
 
@@ -450,7 +452,7 @@ python -m unittest discover -s tests -v
 - [Before-and-after recovery](research/bill_amt1/02_before_after_recovery.ipynb), including the notebook reference for the 20-seed experiment
 - [Final results and interactive plots](research/bill_amt1/03_final_results.ipynb)
 
-See the [experimental protocol](docs/experimental_protocol.md) and [research report](docs/doc.md) for methods and interpretation.
+See the [experimental protocol](docs/experimental_protocol.md) and [research report](docs/report.md) for methods and interpretation.
 
 ### Explore the Interactive Charts
 
@@ -462,13 +464,19 @@ Open the [interactive research exports](results/research/bill_amt1/figures/) in 
 
 ## 14. Streamlit Dashboard
 
-The [Streamlit app](app.py) visualizes saved SHML results. Its eight tabs cover the hypothesis scorecard, data and injected failure, detection and diagnosis, validation severity, safety sensitivity, repeated seeds, held-out performance, and reproducibility.
+The [Streamlit app](app.py) has nine tabs, including an Overview of the offline workflow and an interactive Simulator. At 15% missingness, **16 of 20** masks passed with zero imputation. The integrated policy accepted **18 of 20** after counting the two median fallbacks.
 
-The Repeated Seeds tab displays the paired F1 and ROC-AUC confidence intervals side by side. The Safety Policy tab compares the original harmful-repair decisions with the current ROC-AUC guardrail. The Validation Sweep shows the single-seed results alongside the repeated-seed abstention count at 15% missingness.
+- **Detection & Diagnosis** marks the 5% alert threshold on the Phase 4 results.
+- **Validation Sweep** compares exploratory zero, median, and regression imputation side by side on F1 and ROC-AUC. The [chart data](results/research/bill_amt1/strategy_comparison_means.csv) comes from the [saved exploratory Plotly exports](results/research/bill_amt1/figures/). The same tab labels the Phase 5 gate and the Phase 7 integrated policy separately.
+- **Repeated Seeds** shows paired F1 and ROC-AUC confidence intervals and exposes all 20 candidate pairs. **Held-out Test** shows both metrics side by side and lets readers inspect the safety audit at each tested severity.
 
-![SHML workflow from the complete source workbook through simulated missingness, offline recovery selection, and the held-out audit](docs/figures/01-shml-workflow.svg)
+### Interactive Experiment Simulator
 
-![Recovery decisions across 20 validation seeds, with 16 zero-imputation acceptances, 2 median fallbacks, and 2 abstentions](docs/figures/06-recovery-decisions.svg)
+Choose a missingness severity from 0% to 60%, a corruption seed, and relative loss limits for F1, recall, and ROC-AUC. Select **Run simulation** to see the alert, diagnosis, candidate scores, and whether the policy accepts zero imputation, uses the median fallback, or abstains. At 0% missingness, it reports that no repair is needed.
+
+The [simulator](dashboard/simulator.py) reuses the pipeline's trained validation setup, masking, diagnosis, and safety checks. It runs on the validation split and leaves the frozen results and held-out test untouched. To reproduce representative outcomes, try 15% missingness with seeds 1, 0, and 8 at the default thresholds.
+
+![Streamlit Simulator showing adjustable thresholds, alert and severity, and the zero and median candidate scores](docs/figures/dashboard-simulator.png)
 
 ### Run the Dashboard Locally
 
@@ -479,7 +487,7 @@ python -m pip install -r requirements.txt
 python -m streamlit run app.py
 ```
 
-Streamlit Community Cloud uses `app.py` as its entry point and the root `requirements.txt` for dashboard dependencies. The app reads saved result files and figures. Workbook loading and `xlrd` belong to the experiment environment in `requirements-core.txt`. If the hosted app redirects to sign-in, use the local commands above.
+Streamlit Community Cloud uses `app.py` as its entry point and the root `requirements.txt`. The Simulator uses scikit-learn and `xlrd` to fit the research classifier from the source workbook. The dashboard caches the validation setup, scored masks, and saved result files. If the [hosted demo](https://xpp7ekqymurznbza7rxixr.streamlit.app/) redirects to sign-in, use the local commands above.
 
 The pipeline writes the computed training median and the active safety tolerances to [experiment_constants.json](results/bill_amt1/experiment_constants.json). Run `python -m src.run_pipeline` to regenerate the file. If the file is missing or invalid, the dashboard shows a warning and keeps the saved results available.
 

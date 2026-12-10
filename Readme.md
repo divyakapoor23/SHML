@@ -277,6 +277,17 @@ The analysis includes:
 - Recovery-method win counts
 - Missingness severity analysis
 
+### Zero vs. Median Imputation at 15% Missingness
+
+Each comparison pairs the two strategies on the same 20 validation masks.
+
+| Paired difference | Masks favoring the first strategy | Mean difference | 95% paired t confidence interval |
+|---|---:|---:|---:|
+| F1 (zero − median) | 19/20 | +0.00356 | [0.00255, 0.00457] |
+| ROC-AUC (median − zero) | 17/20 | +0.00055 | [0.00028, 0.00082] |
+
+Zero imputation improved F1 on most masks, while median imputation preserved ROC-AUC better on most masks. The integrated policy tries zero first and evaluates the training-median fallback if zero fails a safety check. [Paired F1 results](results/bill_amt1/repeated_seed_comparison.csv), [paired ROC-AUC results](results/bill_amt1/repeated_seed_auc_comparison.csv)
+
 ### Selected Finding at 60% Missingness
 
 | Comparison | Mean F1 Difference |
@@ -337,6 +348,12 @@ Both exceeded the predefined 10% tolerance.
 The notebook exports all five training-derived candidate results to
 [harmful_repair_candidates.csv](results/phase5/harmful_repair_candidates.csv).
 
+### Applying the Current ROC-AUC Guardrail
+
+All four candidates accepted by the original F1 and recall gate would fail the current 0.5% relative ROC-AUC loss limit. Their relative losses range from 0.86% to 3.92%. The training-minimum replacement improved F1 and recall while losing 3.92% ROC-AUC. [Candidate results](results/phase5/harmful_repair_candidates.csv)
+
+On the same 60% mask (seed 42), rerunning the integrated policy produced a 1.14% relative ROC-AUC loss for zero imputation and a 0.96% loss for the training-median fallback. Both exceeded the limit, so the policy abstained.
+
 ### Offline Rollback Verification
 
 After the safety controller rejected the harmful candidate:
@@ -358,6 +375,7 @@ Production rollback and generalization to less extreme harmful repairs remain fu
 ```text
 SHML/
 ├── Readme.md
+├── app.py
 ├── requirements.txt
 ├── requirements-core.txt
 ├── requirements-research.txt
@@ -414,7 +432,7 @@ python -m src.run_final_test
 
 | Runner | Experiment | Output |
 |---|---|---|
-| `src.run_pipeline` | Recovery selection at 0%, 5%, 15%, and 30% injected missingness using seed 42 | [Standalone validation results](results/phase7/recovery_policy_validation_results.csv) |
+| `src.run_pipeline` | Recovery selection at 0%, 5%, 15%, and 30% injected missingness using seed 42 | [Standalone validation results](results/phase7/recovery_policy_validation_results.csv) and [experiment constants](results/bill_amt1/experiment_constants.json) |
 | `src.run_robustness` | Recovery selection at 15% injected missingness using seeds 0–19 | [Integrated results](results/bill_amt1/integrated_20_seed_results.csv) and [notebook comparison](results/bill_amt1/integrated_vs_notebook.csv) |
 | `src.run_final_test` | Independent scoring of frozen zero and median imputation on the held-out test partition | [Held-out test results](results/final_test/final_test_results.csv) |
 
@@ -446,6 +464,8 @@ Open the [interactive research exports](results/research/bill_amt1/figures/) in 
 
 The [Streamlit app](app.py) visualizes saved SHML results. Its eight tabs cover the hypothesis scorecard, data and injected failure, detection and diagnosis, validation severity, safety sensitivity, repeated seeds, held-out performance, and reproducibility.
 
+The Repeated Seeds tab displays the paired F1 and ROC-AUC confidence intervals side by side. The Safety Policy tab compares the original harmful-repair decisions with the current ROC-AUC guardrail. The Validation Sweep shows the single-seed results alongside the repeated-seed abstention count at 15% missingness.
+
 ![SHML workflow from the complete source workbook through simulated missingness, offline recovery selection, and the held-out audit](docs/figures/01-shml-workflow.svg)
 
 ![Recovery decisions across 20 validation seeds, with 16 zero-imputation acceptances, 2 median fallbacks, and 2 abstentions](docs/figures/06-recovery-decisions.svg)
@@ -459,7 +479,9 @@ python -m pip install -r requirements.txt
 python -m streamlit run app.py
 ```
 
-Streamlit Community Cloud uses `app.py` as its entry point and the root `requirements.txt` for dashboard dependencies. Deployments on Python 3.14 use Pandas 2.3.3. The Python 3.12 research environment uses Pandas 2.2.3.
+Streamlit Community Cloud uses `app.py` as its entry point and the root `requirements.txt` for dashboard dependencies. The app reads saved result files and figures. Workbook loading and `xlrd` belong to the experiment environment in `requirements-core.txt`. If the hosted app redirects to sign-in, use the local commands above.
+
+The pipeline writes the computed training median and the active safety tolerances to [experiment_constants.json](results/bill_amt1/experiment_constants.json). Run `python -m src.run_pipeline` to regenerate the file. If the file is missing or invalid, the dashboard shows a warning and keeps the saved results available.
 
 ---
 

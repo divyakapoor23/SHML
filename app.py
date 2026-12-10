@@ -571,11 +571,12 @@ with tab_safety:
                 f"{int(legacy_pass.sum())}** candidates accepted by the Phase 5 "
                 f"F1/recall gate would fail the current {max_auc_loss:.1%} ROC-AUC guardrail."
             )
-        st.markdown(
-            "On this 60% mask, the policy **abstains** at the 0.5% cutoff because "
-            "both zero imputation (1.14% relative ROC-AUC loss) and the "
-            "training-median fallback (0.96% loss) fail the guardrail."
-        )
+            if auc_fail.all() and harmful["Strategy"].eq("Training Median").any():
+                st.markdown(
+                    f"Every training-derived candidate on this mask, including the "
+                    f"training-median fallback, fails the {max_auc_loss:.1%} ROC-AUC "
+                    "guardrail, leaving no eligible repair among the tested candidates."
+                )
 
         loss_data = harmful.melt(
             id_vars="Strategy",

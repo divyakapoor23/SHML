@@ -352,7 +352,7 @@ The notebook exports all five training-derived candidate results to
 
 All four candidates accepted by the original F1 and recall gate would fail the current 0.5% relative ROC-AUC loss limit. Their relative losses range from 0.86% to 3.92%. The training-minimum replacement improved F1 and recall while losing 3.92% ROC-AUC. [Candidate results](results/phase5/harmful_repair_candidates.csv)
 
-On the same 60% mask (seed 42), rerunning the integrated policy produced a 1.14% relative ROC-AUC loss for zero imputation and a 0.96% loss for the training-median fallback. Both exceeded the limit, so the policy abstained.
+On the 60% mask (seed 42), all five training-derived candidates exceeded the 0.5% relative ROC-AUC loss limit, including the training-median fallback. None of the candidates in this experiment would be served. [Candidate results](results/phase5/harmful_repair_candidates.csv)
 
 ### Offline Rollback Verification
 

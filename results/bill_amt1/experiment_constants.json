@@ -1,0 +1,5 @@
+{
+  "training_median": 22225.5,
+  "max_relative_auc_loss": 0.005,
+  "max_relative_f1_recall_loss": 0.10
+}

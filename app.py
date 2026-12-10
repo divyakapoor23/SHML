@@ -1,5 +1,6 @@
 """Interactive dashboard for the saved SHML experiments."""
 
+import json
 from pathlib import Path
 
 import pandas as pd
@@ -11,7 +12,6 @@ from scipy.stats import sem, t
 ROOT = Path(__file__).resolve().parent
 RESULTS = ROOT / "results"
 FIGURES = ROOT / "docs" / "figures"
-DATA_PATH = ROOT / "data" / "working" / "default of credit card clients.xls"
 FINAL_PATH = RESULTS / "final_test" / "final_test_results.csv"
 ROBUST_PATH = RESULTS / "bill_amt1" / "integrated_20_seed_results.csv"
 AUC_PATH = RESULTS / "bill_amt1" / "repeated_seed_auc_comparison.csv"
@@ -26,6 +26,13 @@ HARMFUL_PATH = RESULTS / "phase5" / "harmful_repair_candidates.csv"
 PHASE6_PATH = RESULTS / "phase6" / "phase6_reproducibility_comparison.csv"
 CLOUD_PATH = RESULTS / "cloud" / "standalone_pipeline_results.csv"
 LOCAL_PATH = RESULTS / "phase7" / "standalone_pipeline_results.csv"
+
+EXPERIMENT_CONSTANTS = json.loads(
+    (RESULTS / "bill_amt1" / "experiment_constants.json").read_text(encoding="utf-8")
+)
+TRAINING_MEDIAN = EXPERIMENT_CONSTANTS["training_median"]
+MAX_AUC_LOSS = EXPERIMENT_CONSTANTS["max_relative_auc_loss"]
+MAX_F1_RECALL_LOSS = EXPERIMENT_CONSTANTS["max_relative_f1_recall_loss"]
 
 DECISION_LABELS = {
     "NO_REPAIR_NEEDED": "No repair needed",
@@ -54,18 +61,53 @@ def load_results(path, required_columns):
     return results, None
 
 
-@st.cache_data
-def load_billing_amounts():
-    workbook = pd.read_excel(DATA_PATH, header=1, engine="xlrd")
-    return workbook["BILL_AMT1"].dropna()
-
-
 def show_figure(filename, caption):
     path = FIGURES / filename
     if not path.is_file():
         st.warning(f"Missing figure `{path.relative_to(ROOT)}`.")
         return
     st.image(str(path), width="stretch", caption=caption)
+
+
+def show_paired_seed_differences(data, metric, first_strategy, second_strategy):
+    paired = data.dropna(subset=[first_strategy, second_strategy]).copy()
+    if len(paired) < 2:
+        st.error(f"At least two paired seed differences are required for the {metric} CI.")
+        return
+
+    difference_label = f"{metric} difference ({first_strategy} − {second_strategy})"
+    differences = paired[first_strategy] - paired[second_strategy]
+    paired[difference_label] = differences
+    mean = differences.mean()
+    margin = t.ppf(0.975, len(paired) - 1) * sem(differences)
+    low, high = mean - margin, mean + margin
+    wins = int(differences.gt(0).sum())
+    st.markdown(f"**{metric} · {first_strategy} vs. {second_strategy}**")
+    st.write(
+        f"{first_strategy} wins on **{wins} of {len(paired)}** masks. "
+        f"Mean **{mean:+.5f}** · 95% paired t CI **[{low:.5f}, {high:.5f}]**"
+    )
+
+    fig = px.scatter(
+        paired,
+        x=difference_label,
+        y="seed",
+        hover_data={first_strategy: ":.6f", second_strategy: ":.6f"},
+        labels={"seed": "Missingness seed"},
+    )
+    fig.add_vrect(x0=low, x1=high, fillcolor="#636EFA", opacity=0.18, line_width=0)
+    fig.add_vline(x=mean, line_color="#636EFA")
+    fig.add_vline(
+        x=0,
+        line_dash="dash",
+        line_color="#888",
+        annotation_text="No difference",
+        annotation_position="top",
+    )
+    fig.update_layout(margin=dict(t=36))
+    fig.update_traces(cliponaxis=False)
+    fig.update_yaxes(range=[paired["seed"].min(), paired["seed"].max()], dtick=1)
+    st.plotly_chart(fig, width="stretch")
 
 
 st.set_page_config(page_title="SHML Experimental Dashboard", layout="wide")
@@ -89,7 +131,7 @@ comparison, comparison_error = load_results(
 )
 repeated, repeated_error = load_results(
     REPEATED_PATH,
-    {"seed", "median_f1", "shml_f1", "selected_action", "f1_improvement"},
+    {"seed", "median_f1", "shml_f1", "selected_action"},
 )
 sensitivity, sensitivity_error = load_results(
     SENSITIVITY_PATH,
@@ -116,7 +158,8 @@ harmful, harmful_error = load_results(
     HARMFUL_PATH,
     {
         "Strategy", "Replacement_Value", "Missingness", "F1", "Recall",
-        "ROC_AUC", "F1_Loss_Pct", "Recall_Loss_Pct", "Decision", "Reason",
+        "ROC_AUC", "Healthy_ROC_AUC", "F1_Loss_Pct", "Recall_Loss_Pct",
+        "Decision", "Reason",
     },
 )
 phase6, phase6_error = load_results(
@@ -169,11 +212,12 @@ with tab_overview:
 
     acceptance = "Unavailable"
     if sensitivity is not None:
-        at_half_percent = sensitivity.loc[
-            sensitivity["max_relative_auc_loss"].eq(0.005), "accepted"
-        ]
-        if not at_half_percent.empty:
-            acceptance = f'{int(at_half_percent.iloc[0])}/20'
+        sensitivity_counts = sensitivity.assign(
+            total=sensitivity["accepted"] + sensitivity["rejected"]
+        ).set_index("max_relative_auc_loss")
+        if MAX_AUC_LOSS in sensitivity_counts.index:
+            cutoff_result = sensitivity_counts.loc[MAX_AUC_LOSS]
+            acceptance = f"{int(cutoff_result['accepted'])}/{int(cutoff_result['total'])}"
 
     heldout_finding = "See Held-out Test"
     if final is not None:
@@ -186,26 +230,26 @@ with tab_overview:
             final["missingness"].eq(0.30), "posthoc_safety_decision"
         ].eq("REJECT").all()
         if early_levels_pass and level_30_rejected:
-            heldout_finding = "Pass through 15%; reject at 30%"
+            heldout_finding = "≤15% pass · 30% reject"
 
     c1, c2, c3, c4 = st.columns(4)
     c1.metric(
         "15% outcomes: accepted / fallback / abstain",
         decisions,
-        help="Across 20 seeds: preferred accepts, median fallbacks, and abstentions.",
+        help="Preferred accepts, median fallbacks, and abstentions across the saved masks.",
     )
-    c2.metric("Accepted at 0.5% AUC tolerance", acceptance)
+    c2.metric(f"Accepted at {MAX_AUC_LOSS:.1%} AUC tolerance", acceptance)
     c3.metric("Seed decisions reproduced", reproduced)
-    c4.metric("Held-out test", heldout_finding)
+    c4.markdown(f"**Held-out test**\n\n{heldout_finding}")
     if sensitivity is not None:
-        accepted_by_cutoff = sensitivity.set_index("max_relative_auc_loss")["accepted"]
-        counts = [
-            f'{int(accepted_by_cutoff.get(cutoff, 0))}/20'
-            for cutoff in (0.0, 0.005, 0.01)
-        ]
+        shown_cutoffs = sensitivity_counts.sort_index()
+        shown_cutoffs = shown_cutoffs.loc[shown_cutoffs.index.isin([0.0, MAX_AUC_LOSS, 0.01])]
+        counts = " · ".join(
+            f"{row.Index:.1%} loss {int(row.accepted)}/{int(row.total)}"
+            for row in shown_cutoffs.itertuples()
+        )
         st.caption(
-            "ROC-AUC cutoff sensitivity (accepted): "
-            f"0% loss {counts[0]} · 0.5% loss {counts[1]} · 1% loss {counts[2]}."
+            f"ROC-AUC guardrail passes by loss tolerance · {counts}."
         )
 
     st.subheader("Hypothesis scorecard")
@@ -243,65 +287,27 @@ with tab_overview:
 with tab_data:
     st.subheader("Data & injected failure")
     st.markdown(
-        "The source workbook has no missing `BILL_AMT1` values. Recovery compares "
-        "zero replacement with the training-derived median; the experiment "
-        "masks copies of the validation feature matrix."
+        "The source workbook has no missing `BILL_AMT1` values. The experiment "
+        "masks copies of the validation feature matrix and compares replacement "
+        f"with zero and with the training median ({TRAINING_MEDIAN:,.1f} NTD)."
     )
     left, right = st.columns(2)
     with left:
         show_figure(
             "02-bill-amt1-distribution.svg",
-            "BILL_AMT1 distribution in the original training-data figure.",
+            "BILL_AMT1 training distribution, including a 1st–99th percentile view.",
         )
     with right:
         show_figure(
             "03-injected-missingness.svg",
             "Randomly masked BILL_AMT1 entries create the simulated failure.",
         )
-    try:
-        billing_amounts = load_billing_amounts()
-    except FileNotFoundError:
-        st.error(f"Missing source workbook `{DATA_PATH.relative_to(ROOT)}`.")
-    except (ImportError, OSError, ValueError) as error:
-        st.error(f"Could not load BILL_AMT1 from the source workbook: {error}")
-    else:
-        median_rows = (
-            harmful.loc[harmful["Strategy"].eq("Training Median"), "Replacement_Value"]
-            if harmful is not None
-            else pd.Series(dtype=float)
-        )
-        if median_rows.empty:
-            st.warning("Training median is unavailable; see the harmful-repair results.")
-        else:
-            training_median = float(median_rows.iloc[0])
-            histogram = px.histogram(
-                x=billing_amounts,
-                nbins=80,
-                title="BILL_AMT1 distribution with imputation values",
-                labels={"x": "BILL_AMT1 (NTD)", "y": "Observations"},
-            )
-            histogram.add_vline(
-                x=0,
-                line_dash="dash",
-                annotation_text="Zero imputation (0)",
-                annotation_position="top left",
-            )
-            histogram.add_vline(
-                x=training_median,
-                line_dash="dot",
-                annotation_text=f"Training median ({training_median:,.1f})",
-                annotation_position="top right",
-            )
-            st.plotly_chart(histogram, width="stretch")
-            masked_at_15 = (
-                phase4.loc[phase4["Missingness"].eq(0.15), "Values Imputed"].iloc[0]
-                if phase4 is not None
-                else 675
-            )
+    if phase4 is not None:
+        masked_at_15 = phase4.loc[phase4["Missingness"].eq(0.15), "Values Imputed"]
+        if not masked_at_15.empty:
             st.caption(
-                f"At 15% missingness, {int(masked_at_15)} validation values "
-                "are masked; after imputation they contribute at zero or at "
-                "the training median shown above."
+                f"At 15% missingness, each strategy replaces "
+                f"{int(masked_at_15.iloc[0])} masked validation values."
             )
     show_figure(
         "07-billing-correlations.svg",
@@ -364,7 +370,7 @@ with tab_validation:
         )
         healthy = plot_data.loc[plot_data["Missingness"].eq(0), metric_name]
         if not healthy.empty:
-            loss_tolerance = 0.005 if metric_name == "ROC-AUC" else 0.10
+            loss_tolerance = MAX_AUC_LOSS if metric_name == "ROC-AUC" else MAX_F1_RECALL_LOSS
             fig.add_hline(
                 y=healthy.iloc[0] * (1 - loss_tolerance),
                 line_dash="dot",
@@ -436,12 +442,18 @@ with tab_validation:
                 "AUC loss vs validation baseline (%)"
             ].map(lambda value: "—" if pd.isna(value) else f"{value:.3f}%")
             st.dataframe(table, hide_index=True, width="stretch")
-            st.info(
-                "The saved validation results do **not** show 30% being rejected "
-                "by the added AUC guardrail: Phase 7 accepts 30% (about 0.35% "
-                "AUC loss, below the 0.5% limit) and abstains at 15%. The "
-                "separate held-out test rejects both strategies at 30%."
+            validation_note = (
+                "The saved Phase 7 sweep uses a single mask per missingness level. "
+                "It abstains at 15% and accepts at 30% (about 0.35% AUC loss, "
+                f"below the {MAX_AUC_LOSS:.1%} limit)."
             )
+            if robust is not None:
+                abstentions = int(robust["status"].eq("NO_SAFE_RECOVERY_ABSTAIN").sum())
+                validation_note += (
+                    f" In the repeated-seed run at 15% missingness, "
+                    f"the policy abstains on {abstentions} of {len(robust)} masks."
+                )
+            st.info(validation_note + " The held-out test rejects both strategies at 30%.")
 
 with tab_safety:
     st.subheader("Safety policy: threshold sensitivity")
@@ -473,20 +485,16 @@ with tab_safety:
             text="Seeds",
             barmode="stack",
             category_orders={
-                "ROC-AUC loss tolerance": ["0.0%", "0.5%", "1.0%", "2.0%"]
+                "ROC-AUC loss tolerance": tolerance["ROC-AUC loss tolerance"].tolist()
             },
-            title="Accepted and rejected seeds by ROC-AUC tolerance",
+            title="Zero imputation outcomes by ROC-AUC tolerance",
         )
+        fig.update_xaxes(type="category")
         fig.update_layout(yaxis_title="Seed count", xaxis_title="Maximum relative AUC loss")
         st.plotly_chart(fig, width="stretch")
         st.caption(
-            "Out of 20 masks: 1 passes at 0% tolerance, 16 at 0.5%, and "
-            "all 20 at 1%. The 0.5% cutoff is consequential, not an "
-            "invariant result."
-        )
-        show_figure(
-            "09-roc-auc-guardrail-sensitivity.svg",
-            "Saved report figure for ROC-AUC guardrail sensitivity.",
+            "The sensitivity sweep counts passes for zero imputation. "
+            "The integrated policy also tries a median fallback when zero fails."
         )
 
     st.subheader("Decision outcomes at 15%")
@@ -502,7 +510,7 @@ with tab_safety:
             y=counts.tolist(),
             text=counts.tolist(),
             labels={"x": "Policy outcome", "y": "Seed count"},
-            title="Integrated policy outcomes across 20 masks",
+            title=f"Integrated policy outcomes across {len(robust)} masks",
         )
         fig.update_layout(showlegend=False)
         st.plotly_chart(fig, width="stretch")
@@ -513,52 +521,63 @@ with tab_safety:
     if harmful is None:
         st.error(harmful_error)
     else:
-        rejected = harmful.loc[harmful["Decision"].eq("REJECT")]
-        accepted_count = int(harmful["Decision"].eq("ACCEPT").sum())
-        rejected_strategy = (
-            str(rejected["Strategy"].iloc[0]) if not rejected.empty else "None"
+        harmful = harmful.assign(
+            AUC_Loss_Pct=(harmful["Healthy_ROC_AUC"] - harmful["ROC_AUC"])
+            / harmful["Healthy_ROC_AUC"] * 100
         )
-        rejected_value = (
-            float(rejected["Replacement_Value"].iloc[0])
-            if not rejected.empty else None
-        )
-        h1, h2, h3 = st.columns(3)
-        h1.metric("Accepted replacements", f"{accepted_count}/{len(harmful)}")
-        h2.metric("Rejected candidate", rejected_strategy)
-        h3.metric(
-            "Training-maximum value",
-            f"{rejected_value:,.0f}" if rejected_value is not None else "Unavailable",
+        auc_fail = harmful["AUC_Loss_Pct"].gt(MAX_AUC_LOSS * 100)
+        legacy_pass = harmful["Decision"].eq("ACCEPT")
+        newly_rejected = harmful.loc[legacy_pass & auc_fail, "AUC_Loss_Pct"]
+        st.markdown(
+            f"At 60% missingness (seed 42), **{len(newly_rejected)} of "
+            f"{int(legacy_pass.sum())}** candidates accepted by the Phase 5 "
+            f"F1/recall gate would fail the current {MAX_AUC_LOSS:.1%} ROC-AUC guardrail."
         )
 
         loss_data = harmful.melt(
             id_vars="Strategy",
-            value_vars=["F1_Loss_Pct", "Recall_Loss_Pct"],
+            value_vars=["F1_Loss_Pct", "Recall_Loss_Pct", "AUC_Loss_Pct"],
             var_name="Metric",
-            value_name="Relative loss (%)",
+            value_name="Relative loss",
         )
         loss_data["Metric"] = loss_data["Metric"].map(
-            {"F1_Loss_Pct": "F1", "Recall_Loss_Pct": "Recall"}
+            {"F1_Loss_Pct": "F1", "Recall_Loss_Pct": "Recall", "AUC_Loss_Pct": "ROC-AUC"}
+        )
+        loss_data["Gate"] = loss_data["Metric"].map(
+            {"F1": "F1 and recall", "Recall": "F1 and recall", "ROC-AUC": "ROC-AUC"}
         )
         fig = px.bar(
             loss_data,
             x="Strategy",
-            y="Relative loss (%)",
+            y="Relative loss",
             color="Metric",
             barmode="group",
+            facet_col="Gate",
+            facet_col_spacing=0.10,
             title="Candidate losses against healthy validation metrics",
         )
+        fig.for_each_annotation(lambda label: label.update(text=label.text.removeprefix("Gate=")))
         fig.add_hline(
-            y=10,
+            y=MAX_F1_RECALL_LOSS * 100,
             line_dash="dash",
-            annotation_text="10% rejection limit",
+            annotation_text=f"{MAX_F1_RECALL_LOSS:.0%} F1/recall limit",
             annotation_position="top left",
+            col=1,
         )
-        fig.update_xaxes(tickangle=-20)
+        fig.add_hline(
+            y=MAX_AUC_LOSS * 100,
+            line_dash="dash",
+            annotation_text=f"{MAX_AUC_LOSS:.1%} ROC-AUC limit",
+            annotation_position="top left",
+            col=2,
+        )
+        fig.update_yaxes(matches=None, showticklabels=True, ticksuffix="%")
+        fig.update_xaxes(tickangle=-25, title_text=None)
         st.plotly_chart(fig, width="stretch")
         detail = harmful[
             [
                 "Strategy", "Replacement_Value", "F1", "Recall", "ROC_AUC",
-                "F1_Loss_Pct", "Recall_Loss_Pct", "Decision", "Reason",
+                "F1_Loss_Pct", "Recall_Loss_Pct", "AUC_Loss_Pct", "Decision", "Reason",
             ]
         ].rename(
             columns={
@@ -566,78 +585,56 @@ with tab_safety:
                 "ROC_AUC": "ROC-AUC",
                 "F1_Loss_Pct": "F1 loss (%)",
                 "Recall_Loss_Pct": "Recall loss (%)",
+                "AUC_Loss_Pct": "ROC-AUC loss (%)",
+                "Decision": "Phase 5 decision",
+                "Reason": "Phase 5 reason",
             }
         )
+        detail["Current AUC guardrail"] = auc_fail.map({True: "Fail", False: "Pass"})
         st.dataframe(detail.round(4), hide_index=True, width="stretch")
-        st.caption(
-            "60% missingness, seed 42. The F1/recall gate rejected the "
-            "training-maximum replacement (F1 loss 57.10%; recall loss "
-            "64.44%). The four accepted values are controlled candidates, "
-            "not evidence that each is a generally safe imputation. ROC-AUC "
-            "was reported but not used by this experiment's rejection rule."
-        )
+        if not newly_rejected.empty:
+            st.caption(
+                "Training Minimum (−165,580 NTD) improved F1 and recall while "
+                "producing the largest ROC-AUC loss among the Phase 5 accepts. "
+                f"Their relative ROC-AUC losses range from {newly_rejected.min():.2f}% "
+                f"to {newly_rejected.max():.2f}%."
+            )
 
 with tab_seeds:
     st.subheader("Repeated-seed comparison")
     st.markdown(
-        "At 15% missingness, compare the selected SHML result (zero imputation "
-        "for all 20 seeds here) with median imputation on the same masks."
+        "Zero and median imputation are evaluated on the same validation masks "
+        "at 15% missingness. Zero tends to improve F1, while median tends to "
+        "preserve ROC-AUC better. The integrated policy tries zero first and "
+        "tests median as a fallback when zero fails a safety check."
     )
-    if repeated is None:
-        st.error(repeated_error)
-    else:
-        differences = repeated["f1_improvement"].dropna()
-        n = len(differences)
-        if n < 2:
-            st.error("At least two paired seed differences are required for a CI.")
+    f1_col, auc_col = st.columns(2)
+    with f1_col:
+        if repeated is None:
+            st.error(repeated_error)
         else:
-            mean_difference = differences.mean()
-            margin = t.ppf(0.975, n - 1) * sem(differences)
-            ci_low = mean_difference - margin
-            ci_high = mean_difference + margin
-            r1, r2 = st.columns(2)
-            r1.metric("Mean F1 difference (zero − median)", f"{mean_difference:.5f}")
-            r2.metric("95% paired t CI", f"[{ci_low:.5f}, {ci_high:.5f}]")
-            fig = px.scatter(
-                repeated,
-                x="f1_improvement",
-                y="seed",
-                hover_data=["median_f1", "shml_f1", "selected_action"],
-                title="Per-seed F1 difference: zero imputation minus median",
-                labels={
-                    "f1_improvement": "F1 difference (zero − median)",
-                    "seed": "Missingness seed",
-                },
+            # The historical table stores the chosen strategy's F1 in shml_f1.
+            zero_pairs = repeated.loc[repeated["selected_action"].eq("Zero imputation")]
+            show_paired_seed_differences(
+                zero_pairs.rename(columns={"shml_f1": "Zero", "median_f1": "Median"}),
+                "F1",
+                "Zero",
+                "Median",
             )
-            fig.add_vrect(
-                x0=ci_low,
-                x1=ci_high,
-                fillcolor="#636EFA",
-                opacity=0.12,
-                line_width=0,
-                annotation_text="95% CI for mean",
+    with auc_col:
+        if auc_seeds is None:
+            st.error(auc_error)
+        else:
+            show_paired_seed_differences(
+                auc_seeds.rename(columns={"median_auc": "Median", "zero_auc": "Zero"}),
+                "ROC-AUC",
+                "Median",
+                "Zero",
             )
-            fig.add_vline(
-                x=0,
-                line_dash="dash",
-                line_color="#444",
-                annotation_text="No difference",
-                annotation_position="top left",
-            )
-            fig.add_vline(
-                x=mean_difference,
-                line_dash="solid",
-                line_color="#636EFA",
-                annotation_text="Mean",
-                annotation_position="top right",
-            )
-            fig.update_yaxes(dtick=1)
-            st.plotly_chart(fig, width="stretch")
-            st.caption(
-                "The paired t interval is computed across 20 corruption masks "
-                "for this fixed validation set; it does not represent "
-                "independent datasets or model-training seeds."
-            )
+    st.caption(
+        "The shaded bands show 95% confidence intervals for the mean differences "
+        "across corruption masks on one fixed validation set with one trained model."
+    )
 
     st.subheader("ROC-AUC by seed")
     if auc_seeds is None:
@@ -664,6 +661,7 @@ with tab_seeds:
             title="Validation ROC-AUC by corruption mask",
         )
         healthy_auc = auc_seeds["healthy_auc"].iloc[0]
+        auc_floor = healthy_auc * (1 - MAX_AUC_LOSS)
         fig.add_hline(
             y=healthy_auc,
             line_dash="dash",
@@ -671,16 +669,18 @@ with tab_seeds:
             annotation_position="top left",
         )
         fig.add_hline(
-            y=healthy_auc * (1 - 0.005),
+            y=auc_floor,
             line_dash="dot",
-            annotation_text="0.5% ROC-AUC-loss floor",
+            annotation_text=f"{MAX_AUC_LOSS:.1%} relative loss floor",
             annotation_position="bottom left",
         )
         st.plotly_chart(fig, width="stretch")
+        zero_below = auc_seeds["zero_auc"].lt(auc_floor)
+        both_below = zero_below & auc_seeds["median_auc"].lt(auc_floor)
         st.caption(
-            f"Healthy validation AUC: {healthy_auc:.4f}; 0.5% loss floor: "
-            f"{healthy_auc * 0.995:.4f}. Seeds 8 and 11 fall below the floor "
-            "for both strategies, so the policy abstains."
+            f"Healthy validation AUC is {healthy_auc:.4f} and the floor is {auc_floor:.4f}. "
+            f"Zero falls below the floor on {zero_below.sum()} masks. "
+            f"Both strategies fall below it on {both_below.sum()} masks."
         )
 
 with tab_test:
@@ -719,17 +719,17 @@ with tab_test:
                     annotation_position="top left",
                 )
                 fig.add_hline(
-                    y=healthy_auc * (1 - 0.005),
+                    y=healthy_auc * (1 - MAX_AUC_LOSS),
                     line_dash="dot",
-                    annotation_text="0.5% ROC-AUC-loss floor (test baseline)",
+                    annotation_text=f"{MAX_AUC_LOSS:.1%} ROC-AUC-loss floor (test baseline)",
                     annotation_position="bottom left",
                 )
             else:
                 healthy_f1 = healthy["f1"].iloc[0]
                 fig.add_hline(
-                    y=healthy_f1 * (1 - 0.10),
+                    y=healthy_f1 * (1 - MAX_F1_RECALL_LOSS),
                     line_dash="dot",
-                    annotation_text="10% F1-loss floor (test baseline)",
+                    annotation_text=f"{MAX_F1_RECALL_LOSS:.0%} F1-loss floor (test baseline)",
                     annotation_position="bottom left",
                 )
                 fig.update_layout(

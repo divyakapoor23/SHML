@@ -1,7 +1,9 @@
 """Validate the Phase H recovery policy using simulated missingness."""
 
+import json
 from pathlib import Path
 import sys
+from tempfile import NamedTemporaryFile
 
 import numpy as np
 import pandas as pd
@@ -17,7 +19,7 @@ from src.diagnosis import diagnose_failure
 from src.detection import detect_feature_missingness
 from src.evaluation import evaluate_model
 from src.recovery import recover_missingness
-from src.safety import evaluate_recovery_safety
+from src.safety import MAX_F1_RECALL_LOSS, evaluate_recovery_safety
 
 
 DATA_PATH = (
@@ -27,9 +29,30 @@ DATA_PATH = (
     / "default of credit card clients.xls"
 )
 OUTPUT_DIR = PROJECT_ROOT / "results" / "phase7"
+CONSTANTS_PATH = PROJECT_ROOT / "results" / "bill_amt1" / "experiment_constants.json"
 FEATURE = "BILL_AMT1"
 MISSINGNESS_LEVELS = [0.00, 0.05, 0.15, 0.30]
 MAX_AUC_LOSS = 0.005
+
+
+def save_experiment_constants(training_median):
+    constants = {
+        "training_median": training_median,
+        "max_relative_auc_loss": MAX_AUC_LOSS,
+        "max_relative_f1_recall_loss": MAX_F1_RECALL_LOSS,
+    }
+    CONSTANTS_PATH.parent.mkdir(parents=True, exist_ok=True)
+    temporary = NamedTemporaryFile(
+        dir=CONSTANTS_PATH.parent, mode="w", encoding="utf-8", delete=False
+    )
+    temporary_path = Path(temporary.name)
+    try:
+        with temporary:
+            json.dump(constants, temporary, indent=2, allow_nan=False)
+            temporary.write("\n")
+        temporary_path.replace(CONSTANTS_PATH)
+    finally:
+        temporary_path.unlink(missing_ok=True)
 
 
 def inject_missingness(X_batch, rate, seed=42):
@@ -264,7 +287,9 @@ def main():
     csv_path = OUTPUT_DIR / "recovery_policy_validation_results.csv"
     output.to_csv(csv_path, index=False)
     assert csv_path.exists() and len(pd.read_csv(csv_path)) == len(MISSINGNESS_LEVELS)
+    save_experiment_constants(training_median)
     print("\nValidation results saved:", csv_path)
+    print("Experiment constants saved:", CONSTANTS_PATH)
     print("Test labels and test performance have NOT been used.")
     print("SHML Phase H offline integration completed.")
     return output

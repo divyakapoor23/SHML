@@ -4,4 +4,3 @@ pandas==2.2.3; python_version < "3.14"
 pandas==2.3.3; python_version >= "3.14"
 plotly==6.8.0
 scipy==1.16.3
-xlrd==2.0.2

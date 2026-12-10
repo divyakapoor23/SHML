@@ -3,13 +3,15 @@
 
 import numpy as np
 
+MAX_F1_RECALL_LOSS = 0.10
+
 
 def evaluate_recovery_safety(
     recovered_metrics,
     healthy_metrics,
     data_integrity_passed,
-    max_f1_loss=0.10,
-    max_recall_loss=0.10,
+    max_f1_loss=MAX_F1_RECALL_LOSS,
+    max_recall_loss=MAX_F1_RECALL_LOSS,
     max_auc_loss=None
 ):
     """

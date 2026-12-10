@@ -84,7 +84,7 @@ def main():
         )
 
         for strategy, fill_value in [
-            ("Fixed median", training_median),
+            ("Median imputation", training_median),
             ("Zero imputation", 0),
         ]:
             X_candidate = X_corrupted.copy(deep=True)

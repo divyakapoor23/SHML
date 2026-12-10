@@ -310,7 +310,7 @@ A dedicated safety experiment was conducted to determine whether the SHML safety
 - Missingness: 60%
 - Modified observations: 2,700
 - Injection seed: 42
-- Deliberately harmful replacement value: 1,000,000,000
+- Training-maximum replacement value: 964,511
 - Maximum permitted F1 loss: 10%
 - Maximum permitted recall loss: 10%
 
@@ -318,11 +318,11 @@ A dedicated safety experiment was conducted to determine whether the SHML safety
 
 | Metric | Healthy | Harmful Candidate |
 |---|---:|---:|
-| Accuracy | 0.808667 | 0.790444 |
-| Precision | 0.694767 | 0.732143 |
-| Recall | 0.240201 | 0.082412 |
-| F1 | 0.356983 | 0.148148 |
-| ROC-AUC | 0.713025 | 0.535436 |
+| Accuracy | 0.808667 | 0.791111 |
+| Precision | 0.694767 | 0.739130 |
+| Recall | 0.240201 | 0.085427 |
+| F1 | 0.356983 | 0.153153 |
+| ROC-AUC | 0.713025 | 0.614443 |
 
 ### Safety Decision
 
@@ -330,10 +330,12 @@ A dedicated safety experiment was conducted to determine whether the SHML safety
 
 The controller detected:
 
-- Relative F1 loss: **58.50%**
-- Relative recall loss: **65.69%**
+- Relative F1 loss: **57.10%**
+- Relative recall loss: **64.44%**
 
 Both exceeded the predefined 10% tolerance.
+The notebook exports all five training-derived candidate results to
+[harmful_repair_candidates.csv](results/phase5/harmful_repair_candidates.csv).
 
 ### Offline Rollback Verification
 
@@ -345,7 +347,7 @@ After the safety controller rejected the harmful candidate:
 
 This provides evidence that the existing safety mechanism can reject a severely harmful candidate based on actual evaluation results.
 
-However, the experiment uses a deliberately extreme replacement value, and the approved-state preservation is performed in memory.
+The rejected replacement is the maximum value observed in the training partition. This is a controlled stress test, not a validated imputation method; approved-state preservation is performed in memory.
 
 Production rollback and generalization to less extreme harmful repairs remain future work.
 
@@ -357,7 +359,7 @@ Production rollback and generalization to less extreme harmful repairs remain fu
 SHML/
 ├── Readme.md
 ├── requirements.txt
-├── requirements-cloud.txt
+├── requirements-core.txt
 ├── requirements-research.txt
 ├── data/
 │   └── working/
@@ -397,10 +399,10 @@ cd SHML
 Use Python 3.12 to reproduce the tested command-line environment. Run the commands below from the repository root.
 
 ```bash
-python -m pip install -r requirements-cloud.txt
+python -m pip install -r requirements-core.txt
 ```
 
-For the research notebooks, install JupyterLab and Plotly with `python -m pip install jupyterlab plotly==6.8.0`. The full [research requirements](requirements-research.txt) include dependencies for the earlier exploratory notebooks and optional extensions.
+For the research notebooks, install the [research requirements](requirements-research.txt), which add JupyterLab, Plotly, and Matplotlib to the core experiment dependencies. The root `requirements.txt` remains the Streamlit Community Cloud app dependency file.
 
 ### Run the Experiments
 
@@ -442,7 +444,7 @@ Open the [interactive research exports](results/research/bill_amt1/figures/) in 
 
 ## 14. Streamlit Dashboard
 
-The [Streamlit app](app.py) visualizes saved SHML results. Its four tabs cover the experimental workflow, held-out performance, safety policy, and individual validation seeds.
+The [Streamlit app](app.py) visualizes saved SHML results. Its eight tabs cover the hypothesis scorecard, data and injected failure, detection and diagnosis, validation severity, safety sensitivity, repeated seeds, held-out performance, and reproducibility.
 
 ![SHML workflow from the complete source workbook through simulated missingness, offline recovery selection, and the held-out audit](docs/figures/01-shml-workflow.svg)
 

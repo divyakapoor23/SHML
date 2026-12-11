@@ -38,7 +38,7 @@ CONSTANTS_PATH = RESULTS / "bill_amt1" / "experiment_constants.json"
 DATASET_SPLIT = {"Training": 21_000, "Validation": 4_500, "Testing": 4_500}
 
 st.set_page_config(page_title="SHML Experimental Dashboard", layout="wide")
-st.html(str(ROOT / "dashboard" / "styles.css"))
+st.html(ROOT / "dashboard" / "styles.css")
 st.title("SHML Experimental Dashboard")
 
 constants, constants_error = load_experiment_constants(CONSTANTS_PATH)

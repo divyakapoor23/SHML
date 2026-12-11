@@ -21,6 +21,15 @@
     border-top: 3px solid #c94855;
 }
 
+:is(
+    .st-key-outcome-preferred,
+    .st-key-outcome-fallback,
+    .st-key-outcome-abstention,
+    .st-key-outcome-acceptance
+) [data-testid="stMetric"] {
+    min-height: 128px;
+}
+
 .stPlotlyChart :is(.gtitle, .xtitle, .ytitle, .xtick text, .ytick text, .legendtext, .annotation-text) {
     fill: currentColor !important;
 }
@@ -37,10 +46,11 @@
 ol.shml-flow {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
+    max-width: 1080px;
     list-style: none;
     gap: 12px;
     padding: 0;
-    margin: 0 0 .75rem;
+    margin: 0 auto .75rem;
 }
 
 .shml-flow li {

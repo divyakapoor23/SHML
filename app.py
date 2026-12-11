@@ -157,14 +157,23 @@ with tabs_overview:
         outcome_card(c2, "outcome-fallback", "Median fallback accepted", counts_label(fallback, robust))
         outcome_card(c3, "outcome-abstention", "No safe recovery", counts_label(abstain, robust))
         accepted = preferred + fallback
-        c4.metric(
-            "Offline recovery acceptance rate",
+        acceptance_label = (
+            f"Acceptance rate · {len(robust)} validation runs"
+            if robust is not None else "Acceptance rate"
+        )
+        acceptance_help = (
+            f"Accepted {accepted} of {len(robust)} repeated validation experiments at 15% "
+            "missingness under the tested policy thresholds. This is not a general recovery "
+            "rate across all possible machine-learning failures."
+            if robust is not None else
+            "Share of repeated validation experiments accepted under the tested policy "
+            "thresholds; this is not a general recovery rate across all possible "
+            "machine-learning failures."
+        )
+        outcome_card(
+            c4, "outcome-acceptance", acceptance_label,
             f"{accepted / len(robust):.0%}" if robust is not None else "—",
-            delta=f"{accepted}/{len(robust)} masks" if robust is not None else None,
-            delta_color="off",
-            delta_arrow="off",
-            border=True,
-            help="Share of validation masks where zero imputation or the median fallback passed every offline safety check.",
+            help=acceptance_help,
         )
 
         if phase5 is not None:

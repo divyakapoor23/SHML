@@ -97,9 +97,12 @@ def metric_format(columns, precision=6):
     }
 
 
-def outcome_card(parent, key, label, value, *, delta=None):
+def outcome_card(parent, key, label, value, *, delta=None, help=None):
     with parent.container(key=key):
-        st.metric(label, value, delta=delta, delta_color="off", delta_arrow="off", border=True)
+        st.metric(
+            label, value, delta=delta, delta_color="off", delta_arrow="off",
+            help=help, border=True,
+        )
 
 
 def plot(fig):

@@ -235,3 +235,9 @@ def show_simulator(constants):
         f"Relative loss limits · F1 {f1_limit:g}% · recall {recall_limit:g}% · ROC-AUC {auc_limit:g}%."
     )
     show_safety_results(rows, healthy)
+    if outcome == "NO_SAFE_RECOVERY_ABSTAIN":
+        st.info(
+            "Abstention is a protective decision, not a system malfunction. When neither "
+            "recovery strategy satisfies the predefined safety criteria, SHML rejects the "
+            "proposed corrections rather than accepting an unsafe recovered state."
+        )

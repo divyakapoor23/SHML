@@ -163,6 +163,14 @@ with tabs_overview:
                     f"(mean difference {auc_gain:+.5f})."
                 )
         show_workflow()
+        st.image(
+            str(ROOT / "docs" / "figures" / "mermaid-diagram-2026-12-10-190053.png"),
+            caption=(
+                "Recovery decision flow. The policy accepts zero if it passes, "
+                "checks median as a fallback, and abstains if both fail."
+            ),
+            width=420,
+        )
 
         st.subheader("Hypothesis scorecard")
         hypotheses = pd.DataFrame(

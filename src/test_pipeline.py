@@ -265,9 +265,17 @@ class PipelineTests(unittest.TestCase):
         print("ROC-AUC loss (%):", round(combined["auc_loss_pct"], 4))
 
         self.assertEqual(original["decision"], "ACCEPT")
+        self.assertEqual(
+            original["checks"],
+            {"Data integrity": True, "F1": True, "Recall": True, "ROC-AUC": None},
+        )
         self.assertEqual(combined["decision"], "REJECT")
         self.assertEqual(combined["reason"], "ROC-AUC loss exceeds tolerance")
         self.assertAlmostEqual(combined["auc_loss_pct"], 0.7013, places=4)
+        self.assertEqual(
+            combined["checks"],
+            {"Data integrity": True, "F1": True, "Recall": True, "ROC-AUC": False},
+        )
 
     def test_auc_guardrail_controls_fallback_and_abstention(self):
         healthy_metrics = {
@@ -321,6 +329,59 @@ class PipelineTests(unittest.TestCase):
                 (output_dir / "first" / csv_name).read_bytes(),
                 (output_dir / "second" / csv_name).read_bytes(),
             )
+
+
+class SafetyCheckStatusTests(unittest.TestCase):
+    def setUp(self):
+        self.healthy = {
+            "accuracy": 0.80,
+            "precision": 0.70,
+            "recall": 0.25,
+            "f1": 0.36,
+            "roc_auc": 0.713,
+        }
+
+    def test_integrity_failure_is_separate_from_metric_checks(self):
+        result = evaluate_recovery_safety(
+            self.healthy, self.healthy, False, max_auc_loss=0.005,
+        )
+
+        self.assertEqual(result["decision"], "REJECT")
+        self.assertEqual(result["reason"], "Data integrity check failed")
+        self.assertEqual(
+            result["checks"],
+            {"Data integrity": False, "F1": True, "Recall": True, "ROC-AUC": True},
+        )
+
+    def test_invalid_metrics_leave_metric_checks_unevaluated(self):
+        for metric in (
+            {**self.healthy, "precision": float("nan")},
+            {**self.healthy, "recall": 1.1},
+            {key: value for key, value in self.healthy.items() if key != "f1"},
+        ):
+            with self.subTest(metrics=metric):
+                result = evaluate_recovery_safety(
+                    metric, self.healthy, True, max_auc_loss=0.005,
+                )
+
+                self.assertEqual(result["decision"], "REJECT")
+                self.assertEqual(result["reason"], "Invalid evaluation metrics or baseline")
+                self.assertEqual(
+                    result["checks"],
+                    {"Data integrity": True, "F1": None, "Recall": None, "ROC-AUC": None},
+                )
+
+    def test_invalid_auc_baseline_fails_only_the_auc_check(self):
+        result = evaluate_recovery_safety(
+            self.healthy, {**self.healthy, "roc_auc": 0.0}, True, max_auc_loss=0.005,
+        )
+
+        self.assertEqual(result["decision"], "REJECT")
+        self.assertEqual(result["reason"], "Invalid ROC-AUC baseline")
+        self.assertEqual(
+            result["checks"],
+            {"Data integrity": True, "F1": True, "Recall": True, "ROC-AUC": False},
+        )
 
 
 if __name__ == "__main__":

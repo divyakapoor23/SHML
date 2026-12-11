@@ -145,6 +145,7 @@ with tabs_overview:
         st.markdown("**30,000 observations | 23 predictors | Logistic Regression | BILL_AMT1**")
         with st.container(horizontal=True):
             st.link_button("GitHub repository", GITHUB)
+            st.link_button("SHML Research Report", f"{GITHUB}/blob/main/docs/report.md")
             st.link_button("Background paper · NeurIPS 2024", RESEARCH_PAPER)
 
         st.subheader("Recovery outcomes at 15% missingness")
@@ -158,13 +159,13 @@ with tabs_overview:
         outcome_card(c3, "outcome-abstention", "No safe recovery", counts_label(abstain, robust))
         accepted = preferred + fallback
         c4.metric(
-            "Overall recovery success rate",
+            "Offline recovery acceptance rate",
             f"{accepted / len(robust):.0%}" if robust is not None else "—",
             delta=f"{accepted}/{len(robust)} masks" if robust is not None else None,
             delta_color="off",
             delta_arrow="off",
             border=True,
-            help="Counts both zero imputation and median fallback when they pass every safety check.",
+            help="Share of validation masks where zero imputation or the median fallback passed every offline safety check.",
         )
 
         if phase5 is not None:
@@ -196,11 +197,12 @@ with tabs_overview:
                         "worse, so the policy checks both before serving a repair."
                     )
         show_workflow()
-        st.image(
-            str(ROOT / "docs" / "figures" / "fowchart.svg"),
-            caption="Decision flow for complete and corrupted validation batches.",
-            width=420,
-        )
+        with st.expander("Detailed SHML Decision Flowchart"):
+            st.image(
+                str(ROOT / "docs" / "figures" / "fowchart.svg"),
+                caption="Decision flow for complete and corrupted validation batches.",
+                width=500,
+            )
 
         st.subheader("Hypothesis scorecard")
         hypotheses = pd.DataFrame(
@@ -298,6 +300,10 @@ with tab_data:
             "Near −1, one tends to fall as the other rises. An r of 0.9525 for BILL_AMT1 "
             "and BILL_AMT2 shows that adjacent bills tend to move together.",
         )
+        st.caption(
+            "Strong correlation suggests that related billing features may contribute to model resilience. "
+            "Establishing causation would require further evidence."
+        )
 
 with tab_detection:
     if tab_detection.open:
@@ -385,7 +391,8 @@ with tab_validation:
 
         st.subheader("Phase 5 candidate performance and Phase 7 decisions")
         st.write(
-            "Phase 5 used the original F1 and recall gate. Phase 7 evaluates zero first, "
+            "Phase 5 evaluated training-median imputation with the original F1 and recall gate. "
+            "Phase 7 evaluates zero first, "
             "uses median as a fallback, and also checks relative ROC-AUC loss."
         )
         if phase5 is None:
@@ -404,8 +411,8 @@ with tab_validation:
                 x="Missingness (%)",
                 y=metric_name,
                 markers=True,
-                color_discrete_sequence=[STRATEGY_COLORS["Zero"]],
-                title=f"Phase 5 candidate {metric_name} by injected missingness",
+                color_discrete_sequence=[STRATEGY_COLORS["Median"]],
+                title=f"Phase 5 median imputation · {metric_name} by missingness",
             )
             healthy = plot_data.loc[plot_data["Missingness"].eq(0), metric_name]
             loss_tolerance = max_auc_loss if metric_name == "ROC-AUC" else max_f1_recall_loss
@@ -425,7 +432,7 @@ with tab_validation:
                 last = plot_data.iloc[-1]
                 difference = last[metric_name] - healthy.iloc[0]
                 st.caption(
-                    f"At {last['Missingness (%)']:.0f}% missingness, Phase 5 zero imputation "
+                    f"At {last['Missingness (%)']:.0f}% missingness, Phase 5 median imputation "
                     f"scored {last[metric_name]:.4f} on {metric_name} "
                     f"({difference:+.4f} versus the healthy baseline)."
                 )

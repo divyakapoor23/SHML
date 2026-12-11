@@ -5,8 +5,24 @@
 }
 
 [data-testid="stMetric"] {
-    background: #fff;
+    background: color-mix(in srgb, currentColor 3%, transparent);
     border-radius: 12px;
+}
+
+.st-key-outcome-preferred [data-testid="stMetric"] {
+    border-top: 3px solid #218353;
+}
+
+.st-key-outcome-fallback [data-testid="stMetric"] {
+    border-top: 3px solid #2579bf;
+}
+
+.st-key-outcome-abstention [data-testid="stMetric"] {
+    border-top: 3px solid #c94855;
+}
+
+.stPlotlyChart :is(.gtitle, .xtitle, .ytitle, .xtick text, .ytick text, .legendtext, .annotation-text) {
+    fill: currentColor !important;
 }
 
 [data-testid="stMetricValue"] {
@@ -32,17 +48,15 @@ ol.shml-flow {
     margin: 0;
     min-height: 104px;
     padding: .9rem 1rem;
-    border: 1px solid #d7e2ec;
+    border: 1px solid color-mix(in srgb, currentColor 19%, transparent);
     border-top: 3px solid #298880;
     border-radius: 10px;
-    background: #fff;
-    color: #344b65;
+    background: color-mix(in srgb, currentColor 3%, transparent);
     font-size: .92rem;
 }
 
 .shml-flow strong {
     display: block;
-    color: #182a40;
     margin-bottom: .25rem;
 }
 
@@ -51,8 +65,7 @@ ol.shml-flow {
     position: absolute;
     left: -12px;
     top: 37%;
-    color: #0a756f;
-    background: #f6f8fb;
+    color: inherit;
 }
 
 @media (max-width: 640px) {

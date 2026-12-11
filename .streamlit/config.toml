@@ -1,8 +1,17 @@
 [theme]
 base = "light"
+font = "sans-serif"
+showWidgetBorder = true
+chartCategoricalColors = ["#2279bc", "#10866d", "#9266c7", "#b36e24", "#c94855"]
+
+[theme.light]
 primaryColor = "#0a756f"
 backgroundColor = "#f6f8fb"
 secondaryBackgroundColor = "#eaf0f5"
 textColor = "#182a40"
-font = "sans-serif"
-showWidgetBorder = true
+
+[theme.dark]
+primaryColor = "#53c4b6"
+backgroundColor = "#111b29"
+secondaryBackgroundColor = "#1d2b3d"
+textColor = "#edf2f7"

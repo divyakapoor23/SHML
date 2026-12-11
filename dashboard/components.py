@@ -15,21 +15,30 @@ RESEARCH_PAPER = (
 )
 
 STRATEGY_COLORS = {
-    "Zero": "#166aaf",
-    "Median": "#00796f",
-    "Regression": "#7a4db4",
-    "Zero imputation": "#166aaf",
-    "Median imputation": "#00796f",
-    "Regression imputation": "#7a4db4",
+    "Zero": "#2279bc",
+    "Median": "#10866d",
+    "Regression": "#9266c7",
+    "Zero imputation": "#2279bc",
+    "Median imputation": "#10866d",
+    "Regression imputation": "#9266c7",
 }
 OUTCOME_COLORS = {
-    "Accept": "#00796f",
-    "Accepted": "#00796f",
-    "Preferred accepted": "#00796f",
-    "Median fallback": "#9a610c",
-    "Abstain": "#aa3945",
-    "Reject": "#aa3945",
-    "Rejected": "#aa3945",
+    "Accept": "#218353",
+    "Accepted": "#218353",
+    "Preferred accepted": "#218353",
+    "Median fallback": "#2579bf",
+    "Abstain": "#c94855",
+    "Reject": "#c94855",
+    "Rejected": "#c94855",
+}
+METRIC_HELP = {
+    "F1": "F1 combines precision and recall into one score at the model's classification cutoff.",
+    "Recall": "The share of borrowers who defaulted that the model correctly flagged.",
+    "ROC-AUC": (
+        "Area under the receiver operating characteristic curve. It measures how well "
+        "the model ranks borrowers who default above those who do not, across classification cutoffs."
+    ),
+    "CI": "Confidence interval. The paired 95% interval estimates uncertainty in the mean difference across masks.",
 }
 DECISION_LABELS = {
     "NO_REPAIR_NEEDED": "No repair needed",
@@ -42,8 +51,11 @@ BADGE_COLORS = {
     "accept": "green",
     "accepted": "green",
     "preferred accepted": "green",
+    "zero imputation accepted": "green",
+    "selected": "green",
     "pass": "green",
-    "median fallback": "orange",
+    "median fallback": "blue",
+    "median fallback accepted": "blue",
     "alert fired": "orange",
     "abstain": "red",
     "reject": "red",
@@ -52,6 +64,7 @@ BADGE_COLORS = {
 }
 CELL_COLORS = {
     "green": "#e0f2ed; color: #06564f",
+    "blue": "#e1effc; color: #174b7a",
     "orange": "#fff0d9; color: #784603",
     "red": "#fae5e8; color: #8b2936",
 }
@@ -61,38 +74,52 @@ def status_badge(label):
     return f":{BADGE_COLORS.get(label.lower(), 'blue')}-badge[{label}]"
 
 
-def style_decisions(data, columns):
+def style_decisions(data, columns, *, fallback_columns=()):
     def color(value):
         css = CELL_COLORS.get(BADGE_COLORS.get(str(value).lower()))
         return f"background-color: {css}; font-weight: bold" if css else ""
 
-    return data.style.map(color, subset=columns)
+    styles = data.style.map(color, subset=columns)
+    if fallback_columns:
+        styles = styles.map(
+            lambda value: f"background-color: {CELL_COLORS['blue']}" if value == "Selected" else "",
+            subset=list(fallback_columns),
+        )
+    return styles
 
 
 def metric_format(columns, precision=6):
     return {
-        column: st.column_config.NumberColumn(format=f"%.{precision}f")
+        column: st.column_config.NumberColumn(
+            format=f"%.{precision}f", help=METRIC_HELP.get(column)
+        )
         for column in columns
     }
 
 
+def outcome_card(parent, key, label, value, *, delta=None):
+    with parent.container(key=key):
+        st.metric(label, value, delta=delta, delta_color="off", delta_arrow="off", border=True)
+
+
 def plot(fig):
+    has_title = bool(fig.layout.title.text)
     fig.update_layout(
-        font=dict(family="Arial, sans-serif", size=13, color="#24384e"),
-        height=350,
-        margin=dict(t=72, b=52, l=52, r=24) | {
+        font=dict(family="Arial, sans-serif", size=13),
+        height=fig.layout.height or 350,
+        margin=dict(t=72 if has_title else 44, b=52, l=52, r=24) | {
             key: value for key, value in fig.layout.margin.to_plotly_json().items()
             if value is not None
         },
-        paper_bgcolor="#ffffff",
-        plot_bgcolor="#ffffff",
-        colorway=["#166aaf", "#00796f", "#7a4db4", "#9a610c", "#aa3945"],
-        title=dict(font_size=16, x=0.02, xanchor="left"),
         legend=dict(orientation="h", x=0, y=1.02, yanchor="bottom"),
     )
-    fig.update_xaxes(gridcolor="#edf1f5", automargin=True)
-    fig.update_yaxes(gridcolor="#edf1f5", automargin=True)
-    st.plotly_chart(fig, theme=None, width="stretch", config={"displaylogo": False})
+    if has_title:
+        fig.update_layout(title=dict(font_size=16, x=0.02, xanchor="left"))
+    else:
+        fig.layout.title = None
+    fig.update_xaxes(automargin=True)
+    fig.update_yaxes(automargin=True)
+    st.plotly_chart(fig, width="stretch", config={"displaylogo": False})
 
 
 def show_figure(filename, caption):
@@ -185,6 +212,11 @@ def comparison_charts(data, *, floors=None, annotate_winner=False):
                     x=winner["missingness"], y=winner["score"], text=f"{winner['strategy']} leads",
                     showarrow=True, ax=-64, ay=24,
                     arrowcolor=STRATEGY_COLORS[winner["strategy"]],
-                    bgcolor="#ffffff",
                 )
             plot(fig)
+            if annotate_winner and not scores.empty:
+                nearest = (
+                    "had the highest mean F1"
+                    if metric == "F1" else "preserved ranking best, with the highest mean ROC-AUC"
+                )
+                st.caption(f"At {winner['missingness']:.0%} missingness, {winner['strategy'].lower()} imputation {nearest}.")

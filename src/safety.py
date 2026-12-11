@@ -54,7 +54,13 @@ def evaluate_recovery_safety(
             "reason": "Invalid evaluation metrics or baseline",
             "f1_loss_pct": np.nan,
             "recall_loss_pct": np.nan,
-            "auc_loss_pct": np.nan
+            "auc_loss_pct": np.nan,
+            "checks": {
+                "Data integrity": bool(data_integrity_passed),
+                "F1": None,
+                "Recall": None,
+                "ROC-AUC": None,
+            },
         }
 
     f1_loss = (
@@ -67,13 +73,19 @@ def evaluate_recovery_safety(
 
     reasons = []
 
-    if not data_integrity_passed:
+    checks = {
+        "Data integrity": bool(data_integrity_passed),
+        "F1": not bool(f1_loss > max_f1_loss),
+        "Recall": not bool(recall_loss > max_recall_loss),
+        "ROC-AUC": None,
+    }
+    if not checks["Data integrity"]:
         reasons.append("Data integrity check failed")
 
-    if f1_loss > max_f1_loss:
+    if not checks["F1"]:
         reasons.append("F1 loss exceeds tolerance")
 
-    if recall_loss > max_recall_loss:
+    if not checks["Recall"]:
         reasons.append("Recall loss exceeds tolerance")
 
     # Optional relative ROC-AUC loss guardrail
@@ -90,6 +102,7 @@ def evaluate_recovery_safety(
             or baseline_auc <= 0
             or baseline_auc > 1
         ):
+            checks["ROC-AUC"] = False
             reasons.append(
                 "Invalid ROC-AUC baseline"
             )
@@ -98,7 +111,8 @@ def evaluate_recovery_safety(
                 baseline_auc - recovered_auc
             ) / baseline_auc
 
-            if auc_loss > max_auc_loss:
+            checks["ROC-AUC"] = bool(auc_loss <= max_auc_loss)
+            if not checks["ROC-AUC"]:
                 reasons.append(
                     "ROC-AUC loss exceeds tolerance"
                 )
@@ -111,5 +125,6 @@ def evaluate_recovery_safety(
         "reason": "; ".join(reasons) if reasons else "All checks passed",
         "f1_loss_pct": f1_loss * 100,
         "recall_loss_pct": recall_loss * 100,
-        "auc_loss_pct": auc_loss * 100
+        "auc_loss_pct": auc_loss * 100,
+        "checks": checks,
     }

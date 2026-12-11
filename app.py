@@ -1,13 +1,17 @@
 """Interactive dashboard for the saved SHML experiments."""
 
+from importlib.metadata import PackageNotFoundError, version
+from platform import python_version
+
 import pandas as pd
 import plotly.express as px
 import streamlit as st
 
 
 from dashboard.components import (
-    DECISION_LABELS, GITHUB, OUTCOME_COLORS, RESEARCH_PAPER, STRATEGY_COLORS, metric_format,
-    comparison_charts, paired_summary, plot, show_figure, show_paired_seed_differences,
+    DECISION_LABELS, GITHUB, METRIC_HELP, OUTCOME_COLORS, RESEARCH_PAPER, STRATEGY_COLORS,
+    comparison_charts, metric_format, outcome_card, paired_summary, plot,
+    show_figure, show_paired_seed_differences,
     show_workflow, status_badge, style_decisions,
 )
 from dashboard.results import (
@@ -31,6 +35,7 @@ LOCAL_PATH = RESULTS / "phase7" / "standalone_pipeline_results.csv"
 EXPLORATORY_PATH = RESULTS / "research" / "bill_amt1" / "strategy_comparison_means.csv"
 
 CONSTANTS_PATH = RESULTS / "bill_amt1" / "experiment_constants.json"
+DATASET_SPLIT = {"Training": 21_000, "Validation": 4_500, "Testing": 4_500}
 
 st.set_page_config(page_title="SHML Experimental Dashboard", layout="wide")
 st.html(str(ROOT / "dashboard" / "styles.css"))
@@ -110,6 +115,13 @@ def counts_label(count, data):
     return f"{count}/{len(data)}" if data is not None else "—"
 
 
+def runtime_version(package):
+    try:
+        return version(package)
+    except PackageNotFoundError:
+        return "Unavailable"
+
+
 paired_error = repeated_error or auc_error or robust_error
 paired = None
 if paired_error is None:
@@ -130,9 +142,9 @@ with tabs_overview:
             "whether imputation is safe for an offline credit-default classifier. This study "
             "uses simulated missingness in `BILL_AMT1`."
         )
+        st.markdown("**30,000 observations | 23 predictors | Logistic Regression | BILL_AMT1**")
         with st.container(horizontal=True):
             st.link_button("GitHub repository", GITHUB)
-            st.link_button("Project research report", f"{GITHUB}/blob/main/docs/report.md")
             st.link_button("Background paper · NeurIPS 2024", RESEARCH_PAPER)
 
         st.subheader("Recovery outcomes at 15% missingness")
@@ -141,12 +153,26 @@ with tabs_overview:
         fallback = int(outcomes.get("FALLBACK_ACCEPTED", 0))
         abstain = int(outcomes.get("NO_SAFE_RECOVERY_ABSTAIN", 0))
         c1, c2, c3, c4 = st.columns(4)
-        c1.metric("Preferred accepted", counts_label(preferred, robust), border=True,
-                  help="Zero imputation passed all integrated safety checks.")
-        c2.metric("Integrated accepted", counts_label(preferred + fallback, robust), border=True,
-                  help="Zero acceptances plus median fallbacks.")
-        c3.metric("Median fallback", counts_label(fallback, robust), border=True)
-        c4.metric("Abstained", counts_label(abstain, robust), border=True)
+        outcome_card(c1, "outcome-preferred", "Zero imputation accepted", counts_label(preferred, robust))
+        outcome_card(c2, "outcome-fallback", "Median fallback accepted", counts_label(fallback, robust))
+        outcome_card(c3, "outcome-abstention", "No safe recovery", counts_label(abstain, robust))
+        accepted = preferred + fallback
+        c4.metric(
+            "Overall recovery success rate",
+            f"{accepted / len(robust):.0%}" if robust is not None else "—",
+            delta=f"{accepted}/{len(robust)} masks" if robust is not None else None,
+            delta_color="off",
+            delta_arrow="off",
+            border=True,
+            help="Counts both zero imputation and median fallback when they pass every safety check.",
+        )
+
+        if phase5 is not None:
+            healthy_rows = phase5.loc[phase5["Missingness"].eq(0)]
+            if not healthy_rows.empty:
+                st.subheader("Healthy validation baseline")
+                for name, col in zip(("F1", "Recall", "ROC-AUC"), st.columns(3), strict=True):
+                    col.metric(name, f"{healthy_rows.iloc[0][name]:.4f}", help=METRIC_HELP[name], border=True)
 
         if paired is not None:
             f1_wins, masks, f1_gain, _, _ = paired_summary(paired["Zero F1"] - paired["Median F1"])
@@ -162,13 +188,17 @@ with tabs_overview:
                     f"Median wins on ROC-AUC **{auc_wins}/{masks}** times "
                     f"(mean difference {auc_gain:+.5f})."
                 )
+                if finding == "Zero leads on F1, median leads on ROC-AUC":
+                    st.write(
+                        "F1 measures decisions at the chosen classification cutoff. "
+                        "ROC-AUC measures how well the model ranks borrowers across cutoffs. "
+                        "An imputation can improve those decisions while making the ranking "
+                        "worse, so the policy checks both before serving a repair."
+                    )
         show_workflow()
         st.image(
-            str(ROOT / "docs" / "figures" / "mermaid-diagram-2026-12-10-190053.png"),
-            caption=(
-                "Recovery decision flow. The policy accepts zero if it passes, "
-                "checks median as a fallback, and abstains if both fail."
-            ),
+            str(ROOT / "docs" / "figures" / "fowchart.svg"),
+            caption="Decision flow for complete and corrupted validation batches.",
             width=420,
         )
 
@@ -202,14 +232,46 @@ with tab_simulator:
 with tab_data:
     if tab_data.open:
         st.subheader("Data & injected failure")
+        st.write(
+            "**BILL_AMT1** is the amount on a client's September 2005 credit card "
+            "statement, in New Taiwan dollars. The study selected this single numerical "
+            "predictor to isolate the effect of missing billing information on credit-default "
+            "prediction. Related monthly bills also provide a basis for testing reconstruction."
+        )
+        total = sum(DATASET_SPLIT.values())
+        st.subheader(f"Dataset split · {total:,} observations")
+        split = pd.DataFrame({
+            "Partition": list(DATASET_SPLIT),
+            "Share": [count / total for count in DATASET_SPLIT.values()],
+            "Observations": list(DATASET_SPLIT.values()),
+            "Dataset": "Observations",
+        })
+        fig = px.bar(
+            split, x="Share", y="Dataset", color="Partition",
+            text="Share", hover_data={"Observations": ":,", "Dataset": False}, orientation="h",
+            barmode="stack", color_discrete_sequence=["#166aaf", "#00796f", "#7a4db4"],
+        )
+        fig.update_traces(texttemplate="%{x:.0%}", textposition="inside", textfont_color="white")
+        fig.update_xaxes(visible=False, range=[0, 1])
+        fig.update_yaxes(visible=False)
+        fig.update_layout(
+            height=100, margin=dict(t=32, b=8, l=8, r=8), legend=dict(title_text=""),
+        )
+        plot(fig)
+        for (partition, count), col in zip(DATASET_SPLIT.items(), st.columns(3), strict=True):
+            col.metric(partition, f"{count:,}", border=True)
         median_label = (
             f"the training median ({training_median:,.1f} NTD)"
             if training_median is not None else "the training median"
         )
         st.markdown(
             "The source workbook has no missing `BILL_AMT1` values. The experiment "
-            "masks copies of the validation feature matrix and compares replacement "
+            "randomly masks copies of the data to create a known failure, then compares replacement "
             f"with zero and with {median_label}."
+        )
+        st.caption(
+            "Real data can be missing for systematic reasons, such as a broken source feed "
+            "or records that are unavailable for a particular group. This experiment tests random masking."
         )
         left, right = st.columns(2)
         with left:
@@ -231,16 +293,25 @@ with tab_data:
                 )
         show_figure(
             "07-billing-correlations.svg",
-            "BILL_AMT1 is strongly correlated with the other billing amount features; "
-            "BILL_AMT2 has Pearson r = 0.9525. Correlation is a plausible contributor "
-            "to resilience, not proof of causation.",
+            "Pearson's r measures how closely two values move together in a straight-line pattern. "
+            "Near +1, they tend to rise together. Near 0, there is little linear relationship. "
+            "Near −1, one tends to fall as the other rises. An r of 0.9525 for BILL_AMT1 "
+            "and BILL_AMT2 shows that adjacent bills tend to move together.",
         )
 
 with tab_detection:
     if tab_detection.open:
         st.subheader("Phase 4 detection and diagnosis")
         threshold = 0.05
-        st.write(f"An alert fires when missingness exceeds the healthy reference by more than {threshold:.0%}.")
+        st.write(
+            "**Detection** measures the increase in missingness and decides whether to raise an alert. "
+            "**Diagnosis** identifies the affected feature, failure type, and severity."
+        )
+        st.write(
+            f"The detector uses a strict **greater-than {threshold:.0%}** increase "
+            "over the healthy reference. Exactly 5% missingness meets the boundary and "
+            "raises no alert. Recovery still evaluates a repair whenever missing values are present."
+        )
         if phase4 is None:
             st.error(phase4_error)
         else:
@@ -253,14 +324,29 @@ with tab_detection:
                 labels={"Missingness": "Injected missingness", "Values Imputed": "Values imputed"},
                 title="Detection boundary and recovered values",
             )
+            fig.update_layout(legend_title_text="", margin=dict(t=84))
             fig.add_vline(
                 x=threshold, line_dash="dash", line_color="#64768b",
-                annotation_text=f"{threshold:.0%} detection threshold", annotation_position="top right",
+                annotation_text=f"Alert only above {threshold:.0%}", annotation_position="top right",
+                annotation_xshift=8,
             )
             fig.update_xaxes(tickformat=".0%")
             fig.update_traces(marker_size=11)
             plot(fig)
             display = phase4.copy()
+            before_count = display["Values Imputed"] + display["Remaining Missing"]
+            display.insert(3, "Missing before imputation", before_count)
+            boundary = display.loc[display["Missingness"].eq(threshold)]
+            if not boundary.empty:
+                before, after = st.columns(2)
+                before.metric(
+                    "Missing before imputation at 5%", f"{boundary.iloc[0]['Missing before imputation']:,}",
+                    border=True,
+                )
+                after.metric(
+                    "Missing after imputation at 5%", f"{boundary.iloc[0]['Remaining Missing']:,}",
+                    border=True,
+                )
             display["Missingness"] = display["Missingness"].map(
                 lambda value: f"{value:.0%}"
             )
@@ -270,7 +356,7 @@ with tab_detection:
                     "Alert": "Alert fired",
                     "Severity": "Diagnosed severity",
                     "Values Imputed": "Values imputed",
-                    "Remaining Missing": "Missing after recovery",
+                    "Remaining Missing": "Missing after imputation",
                     "Verification": "Integrity check",
                 }
             )
@@ -289,9 +375,12 @@ with tab_validation:
             st.error(exploratory_error)
         else:
             comparison_charts(exploratory, annotate_winner=True)
-            st.caption(
-                "Mean validation scores from the exploratory notebook. "
-                "Phase 7 recovery selection evaluates zero and median."
+            st.write(
+                "The exploratory experiment used BILL_AMT2 to test whether a related "
+                "bill could reconstruct missing BILL_AMT1 values. That strategy "
+                "requires a separately fitted model and an available BILL_AMT2 value. "
+                "The final Phase 7 policy was scoped to two fixed-value strategies, "
+                "zero and the training median, so regression is reported separately."
             )
 
         st.subheader("Phase 5 candidate performance and Phase 7 decisions")
@@ -326,12 +415,20 @@ with tab_validation:
                     line_dash="dot",
                     annotation_text=(
                         f"{loss_tolerance:.1%} loss floor "
-                        "(healthy validation baseline)"
+                        f"({'Phase 7 AUC reference' if metric_name == 'ROC-AUC' else 'Phase 5 gate'})"
                     ),
                     annotation_position="bottom left",
                 )
             fig.update_xaxes(tickvals=sorted(plot_data["Missingness (%)"].unique()))
             plot(fig)
+            if not healthy.empty:
+                last = plot_data.iloc[-1]
+                difference = last[metric_name] - healthy.iloc[0]
+                st.caption(
+                    f"At {last['Missingness (%)']:.0f}% missingness, Phase 5 zero imputation "
+                    f"scored {last[metric_name]:.4f} on {metric_name} "
+                    f"({difference:+.4f} versus the healthy baseline)."
+                )
             summary = plot_data[
                 ["Missingness (%)", "Accuracy", "Precision", "Recall", "F1", "ROC-AUC"]
             ].copy()
@@ -410,6 +507,28 @@ with tab_validation:
 
 with tab_safety:
     if tab_safety.open:
+        st.subheader("Recovery guardrails")
+        for (metric, limit), col in zip(
+            (("F1", max_f1_recall_loss), ("Recall", max_f1_recall_loss), ("ROC-AUC", max_auc_loss)),
+            st.columns(3),
+            strict=True,
+        ):
+            col.metric(
+                f"Maximum relative {metric} loss",
+                f"{limit:.1%}" if limit is not None else "—",
+                border=True,
+            )
+        st.write(
+            "F1 and recall measure performance at the chosen decision cutoff. "
+            "They can improve while ROC-AUC falls, so the ranking check can reject "
+            "a repair that passes the original two metric limits."
+        )
+        st.caption("The candidate must also pass data-integrity checks.")
+        st.markdown(
+            "- **Accept zero** when it passes every check.\n"
+            "- **Accept the median fallback** when zero fails and median passes every check.\n"
+            "- **Abstain** when both candidates fail."
+        )
         st.subheader("Safety policy: threshold sensitivity")
         st.markdown(
             "The accepted-seed count at 15% missingness changes sharply with the "
@@ -518,7 +637,7 @@ with tab_safety:
                     fig = px.bar(
                         loss_data.loc[loss_data["Metric"].isin(metrics)],
                         x="Strategy", y="Relative loss", color="Metric",
-                        color_discrete_map={"F1": "#166aaf", "Recall": "#00796f", "ROC-AUC": "#7a4db4"},
+                        color_discrete_map={"F1": "#2279bc", "Recall": "#10866d", "ROC-AUC": "#9266c7"},
                         barmode="group", title=title,
                     )
                     if limit is not None:
@@ -570,8 +689,42 @@ with tab_safety:
 
 with tab_seeds:
     if tab_seeds.open:
-        st.subheader("Repeated-seed comparison")
+        if robust is not None:
+            st.subheader(f"Recovery outcomes across {len(robust)} validation masks")
+            counts = robust["status"].value_counts()
+            for (key, label, status), column in zip(
+                (
+                    ("outcome-preferred", "Preferred recovery", "PREFERRED_ACCEPTED"),
+                    ("outcome-fallback", "Fallback recovery", "FALLBACK_ACCEPTED"),
+                    ("outcome-abstention", "Abstention", "NO_SAFE_RECOVERY_ABSTAIN"),
+                ),
+                st.columns(3),
+                strict=True,
+            ):
+                count = int(counts.get(status, 0))
+                outcome_card(
+                    column, key, label, counts_label(count, robust), delta=f"{count / len(robust):.0%}"
+                )
+            st.caption("15% injected missingness, using the original integrated policy thresholds.")
+        else:
+            st.error(robust_error)
+
+        st.subheader("Repeated-seed comparison", help=METRIC_HELP["CI"])
         st.write("Each point compares two candidate scores on the same validation mask at 15% missingness.")
+        with st.expander("What are seeds and confidence intervals?"):
+            st.write(
+                "A random seed is a starting number for the random generator. "
+                "With the same seed and settings, the generator masks the same rows. "
+                "The study repeated the experiment on 20 masks to see how much the results "
+                "depend on which rows are missing."
+            )
+            st.write(
+                "The 95% confidence interval shows how precisely the average gap between the "
+                "strategies is estimated. If we repeated the mask experiment many times, about "
+                "95% of intervals made this way would contain the underlying average gap for this "
+                "model and validation set. An interval entirely above zero favors the first "
+                "strategy in the chart."
+            )
         if paired is None:
             st.error(paired_error)
         else:
@@ -642,7 +795,17 @@ with tab_seeds:
 
 with tab_test:
     if tab_test.open:
-        st.subheader("Held-out test: candidate performance")
+        st.subheader("Held-out test")
+        st.write(
+            "The test uses a separate partition for one final check after strategy order and "
+            "safety thresholds were fixed on validation."
+        )
+        with st.expander("What does the retrospective safety audit show?"):
+            st.write(
+                "Recovery selection on validation tries zero, then median if needed, and can abstain. "
+                "The held-out audit scores both frozen candidates independently, using test labels "
+                "to record whether each candidate would pass. The audit does not select a repair."
+            )
         if final is None:
             st.error(final_error)
         else:
@@ -657,23 +820,54 @@ with tab_test:
             healthy = df.loc[df["missingness"].eq(0)]
             floors = {}
             if not healthy.empty:
-                for metric, column, tolerance in (
+                baseline = healthy.iloc[0]
+                st.subheader("Healthy test baseline")
+                st.caption("Scores on the complete test split. The Overview shows the separate validation baseline.")
+                for (metric, source), column in zip(
+                    (("F1", "f1"), ("Recall", "recall"), ("ROC-AUC", "roc_auc")),
+                    st.columns(3),
+                    strict=True,
+                ):
+                    column.metric(metric, f"{baseline[source]:.4f}", help=METRIC_HELP[metric], border=True)
+                for metric, source, tolerance in (
                     ("F1", "f1", max_f1_recall_loss), ("ROC-AUC", "roc_auc", max_auc_loss)
                 ):
                     if tolerance is not None:
-                        floors[metric] = (healthy[column].iloc[0] * (1 - tolerance), tolerance)
+                        floors[metric] = (baseline[source] * (1 - tolerance), tolerance)
+                tradeoff = df.loc[
+                    df["missingness"].gt(0)
+                    & df["strategy"].eq("Zero imputation")
+                    & df["f1"].gt(baseline["f1"])
+                    & df["roc_auc"].lt(baseline["roc_auc"])
+                ]
+                if not tradeoff.empty:
+                    example = tradeoff.iloc[-1]
+                    st.info(
+                        f"At {example['missingness']:.0%} missingness, zero imputation raises "
+                        f"F1 from {baseline['f1']:.4f} to {example['f1']:.4f} while ROC-AUC "
+                        f"falls from {baseline['roc_auc']:.4f} to {example['roc_auc']:.4f}. "
+                        "Decisions at the fixed cutoff improved while the model's overall ranking worsened."
+                    )
+            st.subheader("Candidate performance on the test split")
             comparison_charts(scores, floors=floors)
             st.caption("Held-out safety floors are relative to the healthy test scores.")
-            show_figure(
-                "08-classification-thresholds.svg",
-                "At the fixed 0.5 classification threshold, precision and recall "
-                "trade off as missingness and imputation change the predicted scores.",
+            threshold_details = st.expander(
+                "How the classification cutoff affects precision and recall",
+                key="classification_cutoff",
+                on_change="rerun",
             )
+            if threshold_details.open:
+                with threshold_details:
+                    show_figure(
+                        "08-classification-thresholds.svg",
+                        "Precision and recall trade off as the classification cutoff changes.",
+                    )
             severity = st.select_slider(
-                "Inspect severity",
+                "Inspect retrospective verdicts",
                 options=severities,
                 value=severities[-1],
                 format_func=lambda value: f"{value}%",
+                help="Both candidates are scored on the test split at this missingness level.",
             )
             filtered = df[df["Missingness (%)"].eq(severity)]
             display = filtered[
@@ -711,44 +905,86 @@ with tab_test:
 with tab_repro:
     if tab_repro.open:
         st.subheader("Reproducibility evidence")
+        st.write(
+            "Reproducibility means getting the same decisions or scores when the experiment "
+            "is repeated with the same data, settings, and missingness masks."
+        )
+        notebook_col, cloud_col = st.columns(2)
+        with notebook_col:
+            st.subheader("Notebook vs. standalone pipeline")
+            if comparison is not None:
+                matched = int(
+                    comparison["matches"].astype(str).str.lower().eq("true").sum()
+                )
+                st.metric("Matching integrated decisions", f"{matched}/{len(comparison)}", border=True)
+                st.caption("One policy decision per validation mask at 15% missingness.")
+            else:
+                st.error(comparison_error)
+        with cloud_col:
+            st.subheader("Local vs. Google Cloud")
+            if local is not None and cloud is not None:
+                cloud_matches = local.equals(cloud)
+                st.metric("Saved result tables", "Exact match" if cloud_matches else "Differ", border=True)
+                if cloud_matches:
+                    st.caption(
+                        f"All {len(local)} severity rows match after CSV parsing. "
+                        "This cross-environment check used the earlier median-only workflow."
+                    )
+            else:
+                st.error(local_error or cloud_error)
+
         if phase6 is None:
             st.error(phase6_error)
         else:
-            max_f1_difference = (
-                phase6["Original F1"] - phase6["Reproduced F1"]
-            ).abs().max()
-            max_auc_difference = (
-                phase6["Original ROC-AUC"] - phase6["Reproduced ROC-AUC"]
-            ).abs().max()
-            p1, p2 = st.columns(2)
-            p1.metric("Max absolute F1 difference", f"{max_f1_difference:.6f}", border=True)
-            p2.metric("Max absolute ROC-AUC difference", f"{max_auc_difference:.6f}", border=True)
-            display = phase6.copy()
-            display["Missingness"] = display["Missingness"].map(lambda rate: f"{rate:.0%}")
-            display["F1 Difference"] = display["F1 Difference"].round(6)
-            st.dataframe(
-                display, hide_index=True, width="stretch",
-                column_config=metric_format(display.columns.drop("Missingness")),
-            )
-
-        if local is not None and cloud is not None:
-            cloud_matches = local.equals(cloud)
-            if cloud_matches:
-                st.markdown(
-                    f"{status_badge('Pass')} Local and cloud result tables match after CSV parsing."
+            with st.expander("Phase 6 score comparison by severity"):
+                max_f1_difference = (phase6["Original F1"] - phase6["Reproduced F1"]).abs().max()
+                max_auc_difference = (
+                    phase6["Original ROC-AUC"] - phase6["Reproduced ROC-AUC"]
+                ).abs().max()
+                p1, p2 = st.columns(2)
+                p1.metric("Max absolute F1 difference", f"{max_f1_difference:.6f}", border=True)
+                p2.metric("Max absolute ROC-AUC difference", f"{max_auc_difference:.6f}", border=True)
+                display = phase6.copy()
+                display["Missingness"] = display["Missingness"].map(lambda rate: f"{rate:.0%}")
+                display["F1 Difference"] = display["F1 Difference"].round(6)
+                st.dataframe(
+                    display, hide_index=True, width="stretch",
+                    column_config=metric_format(display.columns.drop("Missingness")),
                 )
-            else:
-                st.error("Local and cloud standalone result tables differ.")
-        else:
-            st.error(local_error or cloud_error)
-
-        if comparison is not None:
-            matched = int(
-                comparison["matches"].astype(str).str.lower().eq("true").sum()
+        with st.expander("Python and package versions"):
+            # Historical versions are recorded in the cross-environment report.
+            recorded_packages = {
+                "numpy": "2.3.4", "pandas": "2.2.3", "scikit-learn": "1.8.0",
+                "scipy": "1.16.3", "xlrd": "2.0.2",
+            }
+            rows = [("Python", "3.12.14", "3.12.16", python_version())]
+            rows.extend(
+                (package, recorded, f"{recorded} specified", runtime_version(package))
+                for package, recorded in recorded_packages.items()
             )
-            st.metric("Integrated decisions matching notebook", f"{matched}/{len(comparison)}")
-        else:
-            st.error(comparison_error)
+            rows.extend((package, "—", "—", runtime_version(package)) for package in ("streamlit", "plotly"))
+            st.dataframe(pd.DataFrame(
+                rows, columns=["Component", "Local experiment", "Cloud experiment", "Running dashboard"],
+            ), hide_index=True, width="stretch")
+            st.link_button(
+                "Cross-environment report",
+                f"{GITHUB}/blob/main/docs/Cross_environment_reproducibility_report.md",
+            )
+
+        with st.expander("Reproduce the experiments from GitHub"):
+            st.write("Use Python 3.12 and run these commands from a terminal.")
+            st.code(
+                """git clone https://github.com/divyakapoor23/SHML.git
+cd SHML
+python -m pip install -r requirements-core.txt
+python -m src.run_pipeline
+python -m src.run_robustness
+python -m src.run_final_test
+python -m unittest src.test_pipeline -v
+python -m unittest discover -s tests -v""",
+                language="bash",
+            )
+            st.link_button("GitHub reproduction instructions", f"{GITHUB}#13-running-the-project")
 
         st.info(
             "H6 remains pending: the current evidence does not include subgroup-level "
@@ -756,8 +992,10 @@ with tab_repro:
         )
 
 st.divider()
-st.caption(
-    "Scope: controlled synthetic MCAR-like missingness in one feature. "
-    "No production monitoring, automatic deployment, persistent rollback, "
-    "or established restoration from an untreated degraded baseline."
-)
+with st.expander("Study scope and limitations"):
+    st.write(
+        "The experiments simulate missing completely at random (MCAR) by masking one billing feature. "
+        "The study evaluates offline safety decisions and leaves production monitoring, deployment, "
+        "persistent rollback, and recovery from an untreated degraded baseline open."
+    )
+st.caption("Divya Kapoor · Indiana University, Indianapolis · MS Applied Data Science")

@@ -769,25 +769,31 @@ with tab_seeds:
                 color="Correction strategy",
                 color_discrete_map=STRATEGY_COLORS,
                 markers=True,
-                title="Validation ROC-AUC by corruption mask",
+                title="Validation ROC-AUC by seed",
                 labels={"seed": "Missingness seed"},
             )
+            fig.update_layout(legend_title_text="", margin=dict(t=112), height=380)
             fig.update_xaxes(range=[auc_seeds["seed"].min(), auc_seeds["seed"].max()], dtick=1)
             fig.update_traces(cliponaxis=False)
             healthy_auc = auc_seeds["healthy_auc"].iloc[0]
             fig.add_hline(
                 y=healthy_auc,
                 line_dash="dash",
+                line_color="#64768b",
                 annotation_text="Healthy validation ROC-AUC",
                 annotation_position="top left",
+                annotation_yshift=3,
             )
             if max_auc_loss is not None:
                 auc_floor = healthy_auc * (1 - max_auc_loss)
                 fig.add_hline(
                     y=auc_floor,
                     line_dash="dot",
-                    annotation_text=f"{max_auc_loss:.1%} relative loss floor",
-                    annotation_position="bottom left",
+                    line_color="#64768b",
+                    annotation_text=f"{max_auc_loss:.1%} loss floor",
+                    annotation_position="bottom right",
+                    annotation_xshift=-4,
+                    annotation_yshift=-3,
                 )
             plot(fig)
             if max_auc_loss is not None:

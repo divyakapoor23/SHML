@@ -145,7 +145,6 @@ with tabs_overview:
         st.markdown("**30,000 observations | 23 predictors | Logistic Regression | BILL_AMT1**")
         with st.container(horizontal=True):
             st.link_button("GitHub repository", GITHUB)
-            st.link_button("SHML Research Report", f"{GITHUB}/blob/main/docs/report.md")
             st.link_button("Background paper · NeurIPS 2024", RESEARCH_PAPER)
 
         st.subheader("Recovery outcomes at 15% missingness")

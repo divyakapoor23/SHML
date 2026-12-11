@@ -572,8 +572,14 @@ with tab_safety:
                 title="Zero imputation outcomes by ROC-AUC tolerance",
             )
             fig.update_traces(textposition="inside", textangle=0, textfont_size=11)
-            fig.update_xaxes(type="category")
-            fig.update_layout(yaxis_title="Seed count", xaxis_title="Maximum relative AUC loss")
+            fig.update_xaxes(type="category", title_standoff=12)
+            fig.update_layout(
+                yaxis_title="Seed count",
+                xaxis_title="Maximum relative AUC loss",
+                legend_title_text="",
+                margin=dict(t=92, b=68),
+                height=380,
+            )
             plot(fig)
             st.caption(
                 "The sensitivity sweep counts passes for zero imputation. "

@@ -568,6 +568,14 @@ Instead, it investigates the conditions under which recovery is appropriate, eff
 
 ---
 
+## AI and Version Control Assistance
+
+I designed, coded and ran the SHML pipeline and Streamlit dashboard myself. I used Claude (Anthropic) as a reviewer and writing assistant. It reviewed my GitHub commits, flagged bugs and gaps in the dashboard, independently re-ran the pipeline to check reproducibility, and helped draft my presentation script and project case study. I checked every AI suggestion against my own results before adopting it. All experimental design decisions, code and final conclusions are my own.
+
+**Version control (GitHub Copilot).** When pushes to GitHub were rejected, I used GitHub Copilot to diagnose the problem and run the commands to resolve it, including force-pushing my local branch. Copilot was used only for Git operations, not for writing the pipeline or dashboard code.
+
+---
+
 ## 18. Project Repository
 
 **GitHub:** https://github.com/divyakapoor23/SHML

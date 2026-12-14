@@ -429,6 +429,7 @@ For the research notebooks, install the [research requirements](requirements-res
 ```bash
 python -m src.run_pipeline
 python -m src.run_robustness
+python -m src.run_subgroups
 python -m src.run_final_test
 ```
 
@@ -436,6 +437,7 @@ python -m src.run_final_test
 |---|---|---|
 | `src.run_pipeline` | Recovery selection at 0%, 5%, 15%, and 30% injected missingness using seed 42 | [Standalone validation results](results/phase7/recovery_policy_validation_results.csv) and [experiment constants](results/bill_amt1/experiment_constants.json) |
 | `src.run_robustness` | Recovery selection at 15% injected missingness using seeds 0–19 | [Integrated results](results/bill_amt1/integrated_20_seed_results.csv) and [notebook comparison](results/bill_amt1/integrated_vs_notebook.csv) |
+| `src.run_subgroups` | Subgroup safety evaluation at 15% and 30% injected missingness using seeds 0–19 | [Seed results](results/research/bill_amt1/subgroup_seed_results.csv), [summary](results/research/bill_amt1/subgroup_summary.csv), and [exclusions](results/research/bill_amt1/subgroup_exclusions.csv) |
 | `src.run_final_test` | Independent scoring of frozen zero and median imputation on the held-out test partition | [Held-out test results](results/final_test/final_test_results.csv) |
 
 ### Run the Tests

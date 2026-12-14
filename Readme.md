@@ -63,9 +63,13 @@ To what extent can a self-healing machine learning system detect, diagnose, and 
 | H3 | Safety validation and rejection | Partially supported by harmful-candidate rejection and offline approved-state preservation |
 | H4 | Missingness severity and feature relationships | Severity effects observed; contribution of feature redundancy requires further validation |
 | H5 | Reproducibility and statistical reliability | Supported under tested configurations using deterministic experiments and repeated seeds |
-| H6 | Subgroup robustness | Pending evaluation |
+| H6 | Subgroup robustness | Partially supported; see results below |
 
 See the [hypothesis evaluation](docs/hypothesis_evaluation.md) for the evidence and limitations.
+
+**Partially supported.** At 15% missingness, F1 and recall stayed within limits for all five tested groups, but on 12 of the 16 masks where the overall policy accepted zero imputation, at least one subgroup exceeded the 0.5% ROC-AUC limit. Age 65+ was excluded (17 rows).
+
+The [seed-level results](results/research/bill_amt1/subgroup_seed_results.csv), [subgroup summary](results/research/bill_amt1/subgroup_summary.csv), and [exclusions](results/research/bill_amt1/subgroup_exclusions.csv) contain the detailed results. The [subgroup notebook](research/bill_amt1/05_subgroup_robustness.ipynb) was an earlier preliminary version.
 
 ---
 
@@ -503,7 +507,7 @@ The project currently has several important limitations:
 2. **Simulated missingness:** The main investigation randomly masks only `BILL_AMT1` in copies of complete data. Performance under naturally occurring missingness remains untested.
 3. **Policy scope:** Integrated selection covers zero and training-median imputation. Regression imputation was evaluated in the exploratory notebook.
 4. **Safety testing:** Broader evaluation of realistic harmful candidates is required.
-5. **Subgroup evaluation:** The [exploratory subgroup comparison](research/bill_amt1/05_subgroup_robustness.ipynb) leaves subgroup safety and reliability open.
+5. **Subgroup evaluation:** The validation analysis found subgroup ROC-AUC losses that aggregate checks did not reveal. Age 65+ was excluded for having 17 rows; smaller groups make ROC-AUC estimates noisier. See the [subgroup results](results/research/bill_amt1/subgroup_summary.csv) and [exclusions](results/research/bill_amt1/subgroup_exclusions.csv); the [notebook](research/bill_amt1/05_subgroup_robustness.ipynb) was an earlier preliminary version.
 6. **Statistical generalization:** Current confidence intervals characterize variation across missingness masks on a fixed validation set.
 7. **Rollback:** The current implementation demonstrates offline approved-state preservation, not production deployment rollback.
 8. **Threshold justification:** The 5-percentage-point detection threshold and the performance tolerances require independent validation.

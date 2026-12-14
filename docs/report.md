@@ -5031,17 +5031,11 @@ Accordingly, H5 is supported for the controlled local configuration rather than 
 
 **Hypothesis:** Controlled failures and corrective interventions may produce unequal performance changes across demographic or other relevant subgroups.
 
-**Assessment: Not tested.**
+**Assessment: Partially supported.**
 
-The dataset contains demographic and financial characteristics that could support subgroup-level evaluations.
+At 15% missingness, F1 and recall stayed within limits for all five tested groups, but on 12 of the 16 masks where the overall policy accepted zero imputation, at least one subgroup exceeded the 0.5% ROC-AUC limit. Age 65+ was excluded (17 rows).
 
-However, the completed experiments focused on overall classification performance and recovery-policy behavior.
-
-The study did not report systematic comparisons of predictive degradation or recovery effectiveness across demographic or other defined population subgroups.
-
-Consequently, no conclusion can be drawn about whether the evaluated missingness interventions produced unequal performance effects across groups.
-
-This hypothesis remains a potential direction for future research.
+The [seed-level results](../results/research/bill_amt1/subgroup_seed_results.csv), [subgroup summary](../results/research/bill_amt1/subgroup_summary.csv), and [exclusions](../results/research/bill_amt1/subgroup_exclusions.csv) contain the detailed results. The [subgroup notebook](../research/bill_amt1/05_subgroup_robustness.ipynb) was an earlier preliminary version.
 
 ## 7.8 Exploratory H7 — LLM/RAG
 
@@ -5257,15 +5251,9 @@ Future studies could use repeated dataset partitions, model-training seeds, and 
 
 ## 8.10 Limitation: Subgroup Performance
 
-The research proposal included a hypothesis concerning unequal performance changes across population subgroups.
+The subgroup analysis used randomly masked validation data and excluded Age 65+ because the group contained only 17 rows. Smaller groups make ROC-AUC estimates noisier, and the 0.5% aggregate safety limit is strict at the subgroup scale.
 
-However, the completed experiments did not include systematic subgroup-level performance analysis.
-
-Consequently, the study cannot determine whether missingness or corrective interventions affected different demographic or financial groups unequally.
-
-Future work should evaluate subgroup-specific precision, recall, F1-score, ROC-AUC, and safety outcomes where sample sizes permit reliable analysis.
-
-Such analysis would help determine whether improvements in overall model performance conceal deterioration within individual groups.
+At 15% missingness, the [results](../results/research/bill_amt1/subgroup_summary.csv) show subgroup ranking losses that aggregate acceptance did not reveal. These findings do not establish that a specific group is harmed; independent data and larger subgroup samples are needed. The [exclusions](../results/research/bill_amt1/subgroup_exclusions.csv) record the sample-size reason.
 
 ## 8.11 Limitation: Offline Validation Rather Than Production Recovery
 
@@ -5891,17 +5879,11 @@ Accordingly, H5 is supported for the controlled local configuration rather than 
 
 **Hypothesis:** Controlled failures and corrective interventions may produce unequal performance changes across demographic or other relevant subgroups.
 
-**Assessment: Not tested.**
+**Assessment: Partially supported.**
 
-The dataset contains demographic and financial characteristics that could support subgroup-level evaluations.
+At 15% missingness, F1 and recall stayed within limits for all five tested groups, but on 12 of the 16 masks where the overall policy accepted zero imputation, at least one subgroup exceeded the 0.5% ROC-AUC limit. Age 65+ was excluded (17 rows).
 
-However, the completed experiments focused on overall classification performance and recovery-policy behavior.
-
-The study did not report systematic comparisons of predictive degradation or recovery effectiveness across demographic or other defined population subgroups.
-
-Consequently, no conclusion can be drawn about whether the evaluated missingness interventions produced unequal performance effects across groups.
-
-This hypothesis remains a potential direction for future research.
+The [seed-level results](../results/research/bill_amt1/subgroup_seed_results.csv), [subgroup summary](../results/research/bill_amt1/subgroup_summary.csv), and [exclusions](../results/research/bill_amt1/subgroup_exclusions.csv) contain the detailed results. The [subgroup notebook](../research/bill_amt1/05_subgroup_robustness.ipynb) was an earlier preliminary version.
 
 ## 7.8 Exploratory H7 — LLM/RAG
 
@@ -6117,15 +6099,9 @@ Future studies could use repeated dataset partitions, model-training seeds, and 
 
 ## 8.10 Limitation: Subgroup Performance
 
-The research proposal included a hypothesis concerning unequal performance changes across population subgroups.
+The subgroup analysis used randomly masked validation data and excluded Age 65+ because the group contained only 17 rows. Smaller groups make ROC-AUC estimates noisier, and the 0.5% aggregate safety limit is strict at the subgroup scale.
 
-However, the completed experiments did not include systematic subgroup-level performance analysis.
-
-Consequently, the study cannot determine whether missingness or corrective interventions affected different demographic or financial groups unequally.
-
-Future work should evaluate subgroup-specific precision, recall, F1-score, ROC-AUC, and safety outcomes where sample sizes permit reliable analysis.
-
-Such analysis would help determine whether improvements in overall model performance conceal deterioration within individual groups.
+At 15% missingness, the [results](../results/research/bill_amt1/subgroup_summary.csv) show subgroup ranking losses that aggregate acceptance did not reveal. These findings do not establish that a specific group is harmed; independent data and larger subgroup samples are needed. The [exclusions](../results/research/bill_amt1/subgroup_exclusions.csv) record the sample-size reason.
 
 ## 8.11 Limitation: Offline Validation Rather Than Production Recovery
 

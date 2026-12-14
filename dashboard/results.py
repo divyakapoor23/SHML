@@ -95,3 +95,84 @@ def load_paired_candidates(f1_results, auc_results, integrated_results):
         ),
         on="seed", validate="one_to_one",
     ).sort_values("seed"), None
+
+
+def summarize_subgroup_evidence(
+    subgroup_results,
+    integrated_results,
+    subgroup_summary,
+    max_f1_recall_loss,
+    max_auc_loss,
+):
+    """Derive H6 headline counts and failed checks from saved validation rows."""
+    severity = 0.15
+    overall = integrated_results.loc[
+        integrated_results["missingness"].eq(severity)
+    ]
+    accepted_zero_seeds = set(
+        overall.loc[
+            overall["status"].eq("PREFERRED_ACCEPTED"), "seed"
+        ]
+    )
+    at_severity = subgroup_results.loc[
+        subgroup_results["severity"].eq(severity)
+    ]
+    zero_rows = at_severity.loc[at_severity["strategy"].eq("zero")]
+    accepted_zero_rows = zero_rows.loc[
+        zero_rows["seed"].isin(accepted_zero_seeds)
+    ]
+    accepted_zero_passed = (
+        accepted_zero_rows["passed_all_checks"]
+        .astype(str)
+        .str.lower()
+        .eq("true")
+    )
+    failing_accepted_zero = accepted_zero_rows.loc[~accepted_zero_passed]
+
+    expected_groups = int(
+        subgroup_summary.loc[
+            subgroup_summary["severity"].eq(severity), "group"
+        ].nunique()
+    )
+    masks_passing_all_groups = {}
+    for strategy in ("zero", "median"):
+        strategy_rows = at_severity.loc[
+            at_severity["strategy"].eq(strategy)
+        ].copy()
+        strategy_rows["_passed"] = (
+            strategy_rows["passed_all_checks"]
+            .astype(str)
+            .str.lower()
+            .eq("true")
+        )
+        per_seed = strategy_rows.groupby("seed").agg(
+            group_count=("group", "nunique"),
+            all_groups_pass=("_passed", "all"),
+        )
+        complete = per_seed["group_count"].eq(expected_groups)
+        masks_passing_all_groups[strategy] = int(
+            (complete & per_seed["all_groups_pass"]).sum()
+        )
+
+    failure_counts = {}
+    for label, column, limit in (
+        ("F1", "f1_loss_pct", max_f1_recall_loss),
+        ("Recall", "recall_loss_pct", max_f1_recall_loss),
+        ("ROC-AUC", "roc_auc_loss_pct", max_auc_loss),
+    ):
+        losses = pd.to_numeric(
+            failing_accepted_zero[column], errors="coerce"
+        )
+        failure_counts[label] = int(
+            (losses.isna() | losses.gt(limit * 100)).sum()
+        )
+
+    return {
+        "affected_accepted_zero_masks": int(
+            failing_accepted_zero["seed"].nunique()
+        ),
+        "accepted_zero_masks": len(accepted_zero_seeds),
+        "total_masks": int(overall["seed"].nunique()),
+        "masks_passing_all_groups": masks_passing_all_groups,
+        "failure_counts": failure_counts,
+    }

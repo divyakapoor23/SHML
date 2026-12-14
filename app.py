@@ -16,9 +16,13 @@ from dashboard.components import (
 )
 from dashboard.results import (
     ROOT, RESULTS, load_experiment_constants, load_paired_candidates, load_results,
+    summarize_subgroup_evidence,
 )
 FINAL_PATH = RESULTS / "final_test" / "final_test_results.csv"
 ROBUST_PATH = RESULTS / "bill_amt1" / "integrated_20_seed_results.csv"
+SUBGROUP_SEED_PATH = RESULTS / "research" / "bill_amt1" / "subgroup_seed_results.csv"
+SUBGROUP_SUMMARY_PATH = RESULTS / "research" / "bill_amt1" / "subgroup_summary.csv"
+SUBGROUP_EXCLUSIONS_PATH = RESULTS / "research" / "bill_amt1" / "subgroup_exclusions.csv"
 AUC_PATH = RESULTS / "bill_amt1" / "repeated_seed_auc_comparison.csv"
 COMPARISON_PATH = RESULTS / "bill_amt1" / "integrated_vs_notebook.csv"
 REPEATED_PATH = RESULTS / "bill_amt1" / "repeated_seed_comparison.csv"
@@ -56,7 +60,25 @@ final, final_error = load_results(
     },
 )
 robust, robust_error = load_results(
-    ROBUST_PATH, {"seed", "status", "selected_action", "f1"}
+    ROBUST_PATH, {"seed", "missingness", "status", "selected_action", "f1"}
+)
+subgroup_seed_results, subgroup_seed_error = load_results(
+    SUBGROUP_SEED_PATH,
+    {
+        "severity", "seed", "group", "strategy", "passed_all_checks",
+        "f1_loss_pct", "recall_loss_pct", "roc_auc_loss_pct",
+    },
+)
+subgroup_summary, subgroup_summary_error = load_results(
+    SUBGROUP_SUMMARY_PATH,
+    {
+        "severity", "group", "strategy", "n_rows", "n_defaults",
+        "healthy_roc_auc", "mean_f1_loss_pct", "mean_recall_loss_pct",
+        "mean_roc_auc_loss_pct", "masks_passing_all_checks",
+    },
+)
+subgroup_exclusions, subgroup_exclusions_error = load_results(
+    SUBGROUP_EXCLUSIONS_PATH, {"group", "n_rows", "n_defaults", "reason"}
 )
 auc_seeds, auc_error = load_results(
     AUC_PATH, {"seed", "healthy_auc", "median_auc", "zero_auc"}
@@ -126,6 +148,49 @@ paired_error = repeated_error or auc_error or robust_error
 paired = None
 if paired_error is None:
     paired, paired_error = load_paired_candidates(repeated, auc_seeds, robust)
+
+subgroup_evidence = None
+if (
+    subgroup_seed_results is not None
+    and subgroup_summary is not None
+    and robust is not None
+    and max_f1_recall_loss is not None
+    and max_auc_loss is not None
+):
+    subgroup_evidence = summarize_subgroup_evidence(
+        subgroup_seed_results,
+        robust,
+        subgroup_summary,
+        max_f1_recall_loss,
+        max_auc_loss,
+    )
+
+if subgroup_evidence is None:
+    h6_evidence_text = (
+        "Subgroup outcome counts are unavailable because required results "
+        "or safety thresholds could not be loaded."
+    )
+else:
+    failing_checks = [
+        f"{name} ({count} subgroup-mask failures)"
+        for name, count in subgroup_evidence["failure_counts"].items()
+        if count
+    ]
+    failure_text = (
+        ", ".join(failing_checks)
+        if failing_checks else "no subgroup check failures"
+    )
+    all_group_passes = subgroup_evidence["masks_passing_all_groups"]
+    h6_evidence_text = (
+        f"At 15% missingness, "
+        f"{subgroup_evidence['affected_accepted_zero_masks']} of "
+        f"{subgroup_evidence['accepted_zero_masks']} overall zero-accepted masks "
+        "had at least one subgroup fail. "
+        f"{all_group_passes['zero']}/{subgroup_evidence['total_masks']} zero and "
+        f"{all_group_passes['median']}/{subgroup_evidence['total_masks']} median "
+        "masks passed every tested subgroup. "
+        f"Failures were caused by {failure_text}."
+    )
 
 (tabs_overview, tab_simulator, tab_data, tab_detection, tab_validation,
  tab_safety, tab_seeds, tab_test, tab_repro) = st.tabs(
@@ -225,13 +290,13 @@ with tabs_overview:
                  "Severity effects observed; correlation is explanatory evidence, not proof."),
                 ("H5", "Reproducibility", "Supported in tested configurations",
                  "Seed decisions reproduced; local and cloud result tables match."),
-                ("H6", "Subgroup robustness", "Pending / not tested",
-                 "Aggregate metrics only; subgroup safety remains unestablished."),
+                ("H6", "Subgroup robustness", "Partially supported",
+                 h6_evidence_text),
             ],
             columns=["ID", "Hypothesis", "Status", "Evidence / limitation"],
         )
         st.dataframe(hypotheses, hide_index=True, width="stretch")
-        st.info("H6 subgroup analysis is still pending; no subgroup result is implied.")
+        st.info(f"H6 is Partially supported. {h6_evidence_text}")
 
 with tab_simulator:
     if tab_simulator.open:
@@ -820,6 +885,218 @@ with tab_seeds:
                     f"Both strategies fall below it on {both_below.sum()} masks."
                 )
 
+        st.subheader("Subgroup robustness")
+        if subgroup_evidence is not None:
+            headline_columns = st.columns(3)
+            headline_columns[0].metric(
+                "Accepted-zero masks with a subgroup failure",
+                f"{subgroup_evidence['affected_accepted_zero_masks']}/"
+                f"{subgroup_evidence['accepted_zero_masks']}",
+                border=True,
+            )
+            headline_columns[1].metric(
+                "Zero masks passing every subgroup",
+                f"{subgroup_evidence['masks_passing_all_groups']['zero']}/"
+                f"{subgroup_evidence['total_masks']}",
+                border=True,
+            )
+            headline_columns[2].metric(
+                "Median masks passing every subgroup",
+                f"{subgroup_evidence['masks_passing_all_groups']['median']}/"
+                f"{subgroup_evidence['total_masks']}",
+                border=True,
+            )
+            failure_counts = subgroup_evidence["failure_counts"]
+            failures = [
+                f"{check} ({count})"
+                for check, count in failure_counts.items()
+                if count
+            ]
+            st.caption(
+                "Subgroup failures among the overall zero-accepted masks: "
+                f"{', '.join(failures) if failures else 'none'}. "
+                f"F1 failures: {failure_counts['F1']}; "
+                f"recall failures: {failure_counts['Recall']}."
+            )
+        else:
+            st.error(
+                subgroup_seed_error
+                or subgroup_summary_error
+                or robust_error
+                or constants_error
+                or "Subgroup outcome counts could not be calculated."
+            )
+
+        if subgroup_summary is None:
+            st.error(subgroup_summary_error)
+        else:
+            severity = st.radio(
+                "Missingness severity",
+                options=(0.15, 0.30),
+                format_func=lambda value: f"{value:.0%}",
+                horizontal=True,
+                key="subgroup_severity",
+            )
+            severity_summary = subgroup_summary.loc[
+                subgroup_summary["severity"].eq(severity)
+            ]
+            if severity_summary.empty:
+                st.warning(f"No subgroup summary is available at {severity:.0%}.")
+            else:
+                chart_data = severity_summary.copy()
+                chart_data["strategy"] = chart_data["strategy"].map({
+                    "zero": "Zero imputation",
+                    "median": "Median imputation",
+                })
+                fig = px.bar(
+                    chart_data,
+                    x="group",
+                    y="mean_roc_auc_loss_pct",
+                    color="strategy",
+                    barmode="group",
+                    color_discrete_map={
+                        "Zero imputation": STRATEGY_COLORS["Zero imputation"],
+                        "Median imputation": STRATEGY_COLORS["Median imputation"],
+                    },
+                    labels={
+                        "group": "Validation subgroup",
+                        "mean_roc_auc_loss_pct": "Mean ROC-AUC loss (%)",
+                        "strategy": "Strategy",
+                    },
+                    title=f"Mean subgroup ROC-AUC loss · {severity:.0%} missingness",
+                )
+                fig.update_layout(legend_title_text="")
+                if max_auc_loss is not None:
+                    fig.add_hline(
+                        y=max_auc_loss * 100,
+                        line_dash="dot",
+                        line_color="#64768b",
+                        annotation_text=f"{max_auc_loss:.1%} loss limit",
+                        annotation_position="top left",
+                    )
+                plot(fig)
+
+                if subgroup_evidence is not None:
+                    total_masks = subgroup_evidence["total_masks"]
+                elif robust is not None:
+                    total_masks = int(
+                        robust.loc[
+                            robust["missingness"].eq(0.15), "seed"
+                        ].nunique()
+                    )
+                elif subgroup_seed_results is not None:
+                    total_masks = int(
+                        subgroup_seed_results.loc[
+                            subgroup_seed_results["severity"].eq(severity),
+                            "seed",
+                        ].nunique()
+                    )
+                else:
+                    total_masks = None
+                table = severity_summary[
+                    ["group", "n_rows", "n_defaults", "healthy_roc_auc"]
+                ].drop_duplicates("group").rename(
+                    columns={
+                        "group": "Group",
+                        "n_rows": "Rows",
+                        "n_defaults": "Defaults",
+                        "healthy_roc_auc": "Healthy ROC-AUC",
+                    }
+                )
+                for strategy, label in (
+                    ("zero", "Zero"),
+                    ("median", "Median"),
+                ):
+                    strategy_table = severity_summary.loc[
+                        severity_summary["strategy"].eq(strategy),
+                        [
+                            "group", "mean_f1_loss_pct",
+                            "mean_recall_loss_pct", "mean_roc_auc_loss_pct",
+                            "masks_passing_all_checks",
+                        ],
+                    ].copy().rename(
+                        columns={
+                            "group": "Group",
+                            "mean_f1_loss_pct": f"{label} mean F1 loss (%)",
+                            "mean_recall_loss_pct": (
+                                f"{label} mean recall loss (%)"
+                            ),
+                            "mean_roc_auc_loss_pct": (
+                                f"{label} mean ROC-AUC loss (%)"
+                            ),
+                            "masks_passing_all_checks": (
+                                f"{label} masks passing all checks"
+                            ),
+                        }
+                    )
+                    pass_column = f"{label} masks passing all checks"
+                    strategy_table[pass_column] = strategy_table[
+                        pass_column
+                    ].map(
+                        lambda count: (
+                            f"{int(count)}/{total_masks}"
+                            if total_masks else f"{int(count)}/—"
+                        )
+                    )
+                    table = table.merge(
+                        strategy_table, on="Group", how="left",
+                        validate="one_to_one",
+                    )
+                display_columns = [
+                    "Group", "Rows", "Defaults", "Healthy ROC-AUC",
+                    "Zero mean F1 loss (%)", "Zero mean recall loss (%)",
+                    "Zero mean ROC-AUC loss (%)",
+                    "Zero masks passing all checks",
+                    "Median mean F1 loss (%)", "Median mean recall loss (%)",
+                    "Median mean ROC-AUC loss (%)",
+                    "Median masks passing all checks",
+                ]
+                table = table[display_columns]
+                metric_columns = [
+                    column for column in display_columns
+                    if "loss (%)" in column or column == "Healthy ROC-AUC"
+                ]
+                st.dataframe(
+                    table,
+                    hide_index=True,
+                    width="stretch",
+                    column_config={
+                        "Rows": st.column_config.NumberColumn(format="%d"),
+                        "Defaults": st.column_config.NumberColumn(format="%d"),
+                        **metric_format(metric_columns, precision=2),
+                    },
+                )
+
+        if subgroup_exclusions is None:
+            st.error(subgroup_exclusions_error)
+        elif subgroup_exclusions.empty:
+            st.caption("No validation subgroups were excluded.")
+        else:
+            excluded = "; ".join(
+                f"{row.group} ({int(row.n_rows)} rows: {row.reason})"
+                for row in subgroup_exclusions.itertuples(index=False)
+            )
+            st.caption(f"Excluded groups: {excluded}.")
+        auc_limit_caption = (
+            f"{max_auc_loss:.1%}" if max_auc_loss is not None
+            else "configured"
+        )
+        smallest_group_rows = (
+            int(subgroup_summary["n_rows"].min())
+            if subgroup_summary is not None else None
+        )
+        group_size_caption = (
+            f"a {smallest_group_rows:,}-row group"
+            if smallest_group_rows is not None else "a small subgroup"
+        )
+        st.caption(
+            "Smaller groups have noisier ROC-AUC, so the "
+            f"{auc_limit_caption} limit set on {DATASET_SPLIT['Validation']:,} "
+            f"validation rows is strict for {group_size_caption}. Treat this as "
+            "evidence that aggregate checks can hide subgroup-level ranking losses, "
+            "not proof that a specific group is harmed."
+        )
+
 with tab_test:
     if tab_test.open:
         st.subheader("Held-out test")
@@ -1006,6 +1283,7 @@ cd SHML
 python -m pip install -r requirements-core.txt
 python -m src.run_pipeline
 python -m src.run_robustness
+python -m src.run_subgroups
 python -m src.run_final_test
 python -m unittest src.test_pipeline -v
 python -m unittest discover -s tests -v""",
@@ -1014,8 +1292,9 @@ python -m unittest discover -s tests -v""",
             st.link_button("GitHub reproduction instructions", f"{GITHUB}#13-running-the-project")
 
         st.info(
-            "H6 remains pending: the current evidence does not include subgroup-level "
-            "robustness results. See `research/bill_amt1/05_subgroup_robustness.ipynb`."
+            f"H6 is Partially supported. {h6_evidence_text} "
+            "The `research/bill_amt1/05_subgroup_robustness.ipynb` was an earlier "
+            "preliminary analysis."
         )
 
 st.divider()

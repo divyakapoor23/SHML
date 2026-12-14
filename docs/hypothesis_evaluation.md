@@ -97,14 +97,11 @@ has not yet been established.
 
 ## H6 — Subgroup Performance and Reliability
 
-Status: Not tested
+Status: Partially supported
 
-The completed experiments focused on aggregate
-predictive performance.
+At 15% missingness, F1 and recall stayed within limits for all five tested groups, but on 12 of the 16 masks where the overall policy accepted zero imputation, at least one subgroup exceeded the 0.5% ROC-AUC limit. Age 65+ was excluded (17 rows).
 
-Subgroup-level evaluation remains necessary
-to establish whether recovery strategies have
-unequal effects across different populations.
+The [seed-level results](../results/research/bill_amt1/subgroup_seed_results.csv), [subgroup summary](../results/research/bill_amt1/subgroup_summary.csv), and [exclusions](../results/research/bill_amt1/subgroup_exclusions.csv) contain the detailed results. The [subgroup notebook](../research/bill_amt1/05_subgroup_robustness.ipynb) was an earlier preliminary version.
 
 ## H7 — Exploratory LLM/RAG
 
